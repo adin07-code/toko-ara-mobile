@@ -1,6 +1,9 @@
+import 'product.dart';
+
 enum UserRole {
   admin('ADMIN'),
-  kasir('KASIR');
+  kasir('KASIR'),
+  pelanggan('PELANGGAN');
 
   final String label;
   const UserRole(this.label);
@@ -20,6 +23,8 @@ class AppUser {
   final String fullName;
   final UserRole role;
   final String defaultBranch;
+  final PriceTier customerLevel;
+  final String? linkedCustomerId;
 
   const AppUser({
     required this.id,
@@ -28,9 +33,16 @@ class AppUser {
     required this.fullName,
     required this.role,
     this.defaultBranch = 'ARA-SATU',
+    this.customerLevel = PriceTier.umum,
+    this.linkedCustomerId,
   });
 
   bool get isAdmin => role == UserRole.admin;
+  bool get isKasir => role == UserRole.kasir;
+  bool get isPelanggan => role == UserRole.pelanggan;
+
+  String get roleDisplay =>
+      isPelanggan ? 'PELANGGAN (${customerLevel.label})' : role.label;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -39,6 +51,8 @@ class AppUser {
         'fullName': fullName,
         'role': role.name,
         'defaultBranch': defaultBranch,
+        'customerLevel': customerLevel.name,
+        'linkedCustomerId': linkedCustomerId,
       };
 
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
@@ -48,6 +62,8 @@ class AppUser {
         fullName: json['fullName'] as String? ?? json['username'] as String,
         role: UserRole.fromString(json['role'] as String?),
         defaultBranch: json['defaultBranch'] as String? ?? 'ARA-SATU',
+        customerLevel: PriceTier.fromString(json['customerLevel'] as String?),
+        linkedCustomerId: json['linkedCustomerId'] as String?,
       );
 }
 

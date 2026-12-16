@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cloud_sync_sheet.dart';
+import 'customer_portal_screen.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
@@ -167,6 +168,10 @@ class _HomeShellState extends State<HomeShell> {
 
     if (!store.isLoggedIn) {
       return const LoginScreen();
+    }
+
+    if (store.isPelanggan) {
+      return const CustomerPortalScreen();
     }
 
     final isAdmin = store.isAdmin;

@@ -104,6 +104,10 @@ class StoreProvider extends ChangeNotifier {
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
+  bool get isKasir => _currentUser?.isKasir ?? false;
+  bool get isPelanggan => _currentUser?.isPelanggan ?? false;
+  PriceTier get activeCustomerLevel =>
+      isPelanggan ? _currentUser!.customerLevel : activeCustomer.priceTier;
   List<Product> get products => List.unmodifiable(_products);
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Supplier> get suppliers => List.unmodifiable(_suppliers);
@@ -336,6 +340,15 @@ class StoreProvider extends ChangeNotifier {
             ?.map((e) => AppUser.fromJson(e as Map<String, dynamic>))
             .toList() ??
         List.of(SeedData.users());
+    // Ensure default customer-level accounts exist when migrating older saved state
+    for (final seedUser in SeedData.users()) {
+      final exists = _users.any(
+        (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
+      );
+      if (!exists) {
+        _users.add(seedUser);
+      }
+    }
     _attendance = (data['attendance'] as List<dynamic>?)
             ?.map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
             .toList() ??
@@ -1085,19 +1098,27 @@ class StoreProvider extends ChangeNotifier {
       _selectedBranchCode = logged.defaultBranch;
     }
 
-    _attendance.insert(
-      0,
-      AttendanceRecord(
-        id: 'att-${DateTime.now().millisecondsSinceEpoch}',
-        username: logged.username,
-        fullName: logged.fullName,
-        role: logged.role.label,
-        cabang: _selectedBranchCode,
-        action: 'MASUK',
-        timestamp: DateTime.now(),
-        note: 'Login shift otomatis',
-      ),
-    );
+    if (logged.isPelanggan) {
+      if (logged.linkedCustomerId != null &&
+          _customers.any((c) => c.id == logged.linkedCustomerId)) {
+        _selectedCustomerId = logged.linkedCustomerId!;
+      }
+      _cart.clear();
+    } else {
+      _attendance.insert(
+        0,
+        AttendanceRecord(
+          id: 'att-${DateTime.now().millisecondsSinceEpoch}',
+          username: logged.username,
+          fullName: logged.fullName,
+          role: logged.role.label,
+          cabang: _selectedBranchCode,
+          action: 'MASUK',
+          timestamp: DateTime.now(),
+          note: 'Login shift otomatis',
+        ),
+      );
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_sessionUserKey, logged.username);
@@ -1107,7 +1128,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    if (_currentUser != null) {
+    if (_currentUser != null && !_currentUser!.isPelanggan) {
       _attendance.insert(
         0,
         AttendanceRecord(
@@ -1124,9 +1145,31 @@ class StoreProvider extends ChangeNotifier {
       await _persist();
     }
     _currentUser = null;
+    _cart.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionUserKey);
     notifyListeners();
+  }
+
+  Future<CustomerOrder> submitCustomerSelfOrder() async {
+    final now = DateTime.now();
+    final customer = activeCustomer;
+    final order = CustomerOrder(
+      id: 'ord-${now.millisecondsSinceEpoch}',
+      orderNo: AppFormatters.generateInvoice('ORD'),
+      date: now,
+      cabang: _selectedBranchCode,
+      customerId: customer.id,
+      customerName:
+          '${_currentUser?.fullName ?? customer.nama} (${activeCustomerLevel.label})',
+      status: 'PENDING',
+      items: List<CartItem>.from(_cart),
+    );
+    _orders.insert(0, order);
+    _cart.clear();
+    await _persist();
+    notifyListeners();
+    return order;
   }
 
   Future<void> recordAttendance({

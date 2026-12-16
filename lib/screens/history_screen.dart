@@ -541,41 +541,57 @@ class _MasterDataTab extends StatelessWidget {
     final passCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     UserRole role = UserRole.kasir;
+    PriceTier customerLevel = PriceTier.umum;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: const Text('Tambah User / Operator'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: userCtrl,
-                decoration: const InputDecoration(labelText: 'Username Login'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: passCtrl,
-                decoration: const InputDecoration(labelText: 'Password'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<UserRole>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: 'Hak Akses Role'),
-                items: UserRole.values
-                    .map((r) => DropdownMenuItem(value: r, child: Text(r.label)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => role = v);
-                },
-              ),
-            ],
+          title: const Text('Tambah Akun User'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: userCtrl,
+                  decoration: const InputDecoration(labelText: 'Username Login'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: passCtrl,
+                  decoration: const InputDecoration(labelText: 'Password'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<UserRole>(
+                  initialValue: role,
+                  decoration: const InputDecoration(labelText: 'Peran / Role'),
+                  items: UserRole.values
+                      .map((r) => DropdownMenuItem(value: r, child: Text(r.label)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => role = v);
+                  },
+                ),
+                if (role == UserRole.pelanggan) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<PriceTier>(
+                    initialValue: customerLevel,
+                    decoration: const InputDecoration(labelText: 'Level Harga Pelanggan'),
+                    items: PriceTier.values
+                        .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => customerLevel = v);
+                    },
+                  ),
+                ],
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
@@ -594,6 +610,7 @@ class _MasterDataTab extends StatelessWidget {
                         : nameCtrl.text.trim().toUpperCase(),
                     role: role,
                     defaultBranch: store.selectedBranchCode,
+                    customerLevel: customerLevel,
                   ),
                 );
                 if (ctx.mounted) Navigator.pop(ctx);
@@ -634,10 +651,16 @@ class _MasterDataTab extends StatelessWidget {
               leading: CircleAvatar(
                 radius: 16,
                 backgroundColor: u.isAdmin
-                    ? AppTheme.primaryNavy
-                    : AppTheme.kpiSalesTeal,
+                    ? AppTheme.primaryRed
+                    : u.isKasir
+                        ? Colors.orange.shade700
+                        : Colors.indigo,
                 child: Icon(
-                  u.isAdmin ? Icons.admin_panel_settings : Icons.point_of_sale,
+                  u.isAdmin
+                      ? Icons.admin_panel_settings
+                      : u.isKasir
+                          ? Icons.point_of_sale
+                          : Icons.workspace_premium,
                   size: 16,
                   color: Colors.white,
                 ),
@@ -646,7 +669,7 @@ class _MasterDataTab extends StatelessWidget {
                 '${u.username} • ${u.fullName}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Text('Role: ${u.role.label} • Cabang: ${u.defaultBranch}'),
+              subtitle: Text('Role: ${u.roleDisplay} • Cabang: ${u.defaultBranch}'),
               trailing: u.id == store.currentUser?.id
                   ? const Chip(
                       label: Text('Aktif', style: TextStyle(fontSize: 10)),

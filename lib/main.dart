@@ -19,7 +19,7 @@ class TokoAraApp extends StatelessWidget {
       create: (_) => StoreProvider()..init(),
       child: Consumer<StoreProvider>(
         builder: (_, store, _) => MaterialApp(
-          title: 'Toko Ara POS - Flutter + Rust',
+          title: 'TokoAra',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
