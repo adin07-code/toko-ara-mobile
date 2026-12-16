@@ -17,11 +17,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('GRIYA SARANA INFORMATIKA'), findsOneWidget);
-    expect(find.text('Log on'), findsWidgets);
+    expect(find.text('Masuk'), findsOneWidget);
 
     await tester.tap(find.text('admin / admin'));
     await tester.pump();
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Log on'));
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard TOKO SEMBAKO'), findsOneWidget);
@@ -29,9 +29,9 @@ void main() {
 
     await tester.tap(find.text('Kasir'));
     await tester.pumpAndSettle();
-    expect(find.text('TOKO ARA 1'), findsOneWidget);
+    expect(find.text('ABC ALKALINE A3'), findsWidgets);
 
-    await tester.tap(find.text('Produk'));
+    await tester.tap(find.text('Barang'));
     await tester.pumpAndSettle();
     expect(find.text('ABC ALKALINE A3'), findsWidgets);
   });

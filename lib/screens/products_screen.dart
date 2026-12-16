@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/product.dart';
@@ -39,92 +40,26 @@ class _ProductsScreenState extends State<ProductsScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        titlePadding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-        title: Row(
-          children: [
-            const Icon(Icons.price_change, color: AppTheme.primaryNavy),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Edit Item Barang',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-          ],
+        title: Text(
+          'Ubah Harga (${unit.satuan})',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Nama Barang',
-                            style: TextStyle(fontSize: 10.5, color: Colors.black54),
-                          ),
-                          Text(
-                            product.namaProduk,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Chip(
-                      label: Text(
-                        unit.satuan,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryNavy,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'HARGA JUAL',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
-                ),
+              Text(
+                product.namaProduk,
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: umumCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: '(1) UMUM',
+                  labelText: 'Harga Umum',
                   prefixText: 'Rp ',
-                  fillColor: AppTheme.umumHighlight,
                 ),
               ),
               const SizedBox(height: 10),
@@ -132,9 +67,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 controller: reselerCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: '(2) RESELER',
+                  labelText: 'Harga Reseller',
                   prefixText: 'Rp ',
-                  fillColor: AppTheme.reselerHighlight,
                 ),
               ),
               const SizedBox(height: 10),
@@ -142,9 +76,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 controller: khususCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: '(3) KHUSUS',
+                  labelText: 'Harga Khusus / Grosir',
                   prefixText: 'Rp ',
-                  fillColor: AppTheme.khususHighlight,
                 ),
               ),
             ],
@@ -153,32 +86,205 @@ class _ProductsScreenState extends State<ProductsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('BATAL'),
+            child: const Text('Batal'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.posGreen),
             onPressed: () async {
               await store.quickUpdateUnitPrice(
                 productId: product.id,
                 satuan: unit.satuan,
                 hargaUmum: double.tryParse(umumCtrl.text) ?? unit.hargaUmum,
-                hargaReseler: double.tryParse(reselerCtrl.text) ?? unit.hargaReseler,
-                hargaKhusus: double.tryParse(khususCtrl.text) ?? unit.hargaKhusus,
+                hargaReseler:
+                    double.tryParse(reselerCtrl.text) ?? unit.hargaReseler,
+                hargaKhusus:
+                    double.tryParse(khususCtrl.text) ?? unit.hargaKhusus,
               );
               if (ctx.mounted) {
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Harga ${product.namaProduk} (${unit.satuan}) diperbarui',
-                    ),
-                  ),
+                  const SnackBar(content: Text('Harga barang berhasil disimpan')),
                 );
               }
             },
-            child: const Text('SIMPAN'),
+            child: const Text('Simpan'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openProductDetailSheet(
+    BuildContext context,
+    StoreProvider store,
+    Product product,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.namaProduk,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${product.produkGroup} • Stok: ${product.formatStockBreakdown()}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (store.isAdmin)
+                    IconButton(
+                      tooltip: 'Edit Barang Lengkap',
+                      icon: const Icon(Icons.edit_note_rounded, color: AppTheme.primaryRed),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProductFormScreen(
+                              existingProduct: product,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Daftar Harga & Satuan',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+              const SizedBox(height: 8),
+              ...product.units.map(
+                (unit) => Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${unit.satuan} (Isi ${unit.isiPacking})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                            if (store.isAdmin)
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _showQuickEditPriceDialog(
+                                    context,
+                                    store,
+                                    product,
+                                    unit,
+                                  );
+                                },
+                                icon: const Icon(Icons.edit_rounded, size: 15),
+                                label: const Text('Ubah Harga'),
+                              ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                              ),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                store.addToCart(product, unit: unit);
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '${product.namaProduk} (${unit.satuan}) masuk kasir',
+                                    ),
+                                    action: SnackBarAction(
+                                      label: 'Buka Kasir',
+                                      onPressed: widget.onGoToPos,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: const Text('+ Jual'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _SimplePriceItem(label: 'Umum', value: unit.hargaUmum),
+                            _SimplePriceItem(label: 'Reseller', value: unit.hargaReseler),
+                            _SimplePriceItem(label: 'Khusus', value: unit.hargaKhusus),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (store.isAdmin) ...[
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Hapus Barang Ini'),
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await store.deleteProduct(product.id);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('${product.namaProduk} dihapus'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -206,10 +312,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
     return Scaffold(
       floatingActionButton: store.isAdmin
           ? FloatingActionButton.extended(
-              backgroundColor: AppTheme.primaryNavy,
+              backgroundColor: AppTheme.primaryRed,
               foregroundColor: Colors.white,
-              icon: const Icon(Icons.add),
-              label: const Text('Produk Baru'),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Tambah Barang'),
               onPressed: () {
                 Navigator.push(
                   context,
@@ -222,69 +328,37 @@ class _ProductsScreenState extends State<ProductsScreen> {
           : null,
       body: Column(
         children: [
-          // Top Banner matching "Daftar Product" + "Customer Ini Menggunakan Harga: UMUM"
-          Container(
-            color: Theme.of(context).colorScheme.surface,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          hintText: 'Cari kode barcode / nama produk...',
-                          prefixIcon: Icon(Icons.search, size: 20),
-                        ),
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                      ),
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Cari nama barang atau barcode...',
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: AppTheme.primaryRed,
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: activeTier == PriceTier.umum
-                            ? AppTheme.umumHighlight
-                            : activeTier == PriceTier.reseler
-                                ? AppTheme.reselerHighlight
-                                : AppTheme.khususHighlight,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppTheme.cardBorder),
-                      ),
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Harga Aktif',
-                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            activeTier.label,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w900,
-                              color: AppTheme.primaryNavy,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
+                  onChanged: (v) => setState(() => _searchQuery = v),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 SizedBox(
-                  height: 32,
+                  height: 34,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: groups.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 6),
                     itemBuilder: (_, idx) {
                       final g = groups[idx];
-                      final selected = _selectedGroup == g;
                       return ChoiceChip(
-                        label: Text(g, style: const TextStyle(fontSize: 11)),
-                        selected: selected,
+                        label: Text(g, style: const TextStyle(fontSize: 11.5)),
+                        selected: _selectedGroup == g,
                         visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() => _selectedGroup = g),
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedGroup = g);
+                        },
                       );
                     },
                   ),
@@ -292,260 +366,114 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ],
             ),
           ),
-
-          // Product List
           Expanded(
             child: filtered.isEmpty
-                ? const Center(child: Text('Produk tidak ditemukan'))
+                ? const Center(child: Text('Barang tidak ditemukan'))
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 84),
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 84),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, idx) {
                       final product = filtered[idx];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            if (product.flagPenting)
-                                              const Padding(
-                                                padding: EdgeInsets.only(right: 4),
-                                                child: Icon(
-                                                  Icons.star,
-                                                  size: 15,
-                                                  color: AppTheme.accentOrange,
-                                                ),
-                                              ),
-                                            Expanded(
-                                              child: Text(
-                                                product.namaProduk,
-                                                style: const TextStyle(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w800,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${product.produkGroup} • Rak ${product.rak} • ${product.supplier}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.grey.shade600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: product.stockBase > 10
-                                          ? const Color(0xFFDCFCE7)
-                                          : const Color(0xFFFEE2E2),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      'Stok: ${product.formatStockBreakdown()}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: product.stockBase > 10
-                                            ? AppTheme.posGreen
-                                            : Colors.red.shade700,
-                                      ),
-                                    ),
-                                  ),
-                                  if (store.isAdmin)
-                                    PopupMenuButton<String>(
-                                      padding: EdgeInsets.zero,
-                                      onSelected: (val) {
-                                        if (val == 'edit') {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => ProductFormScreen(
-                                                existingProduct: product,
-                                              ),
-                                            ),
-                                          );
-                                        } else if (val == 'delete') {
-                                          store.deleteProduct(product.id);
-                                        }
-                                      },
-                                      itemBuilder: (_) => const [
-                                        PopupMenuItem(
-                                          value: 'edit',
-                                          child: Text('Edit Produk Lengkap'),
-                                        ),
-                                        PopupMenuItem(
-                                          value: 'delete',
-                                          child: Text(
-                                            'Hapus Produk',
-                                            style: TextStyle(color: Colors.red),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
+                      final mainUnit = product.defaultUnit;
+                      final mainPrice = mainUnit.priceForTier(activeTier);
 
-                              // Multi-unit pricing rows matching screenshot columns:
-                              // Kode | Satuan | Isi | (1) UMUM | (2) RESELER | (3) KHUSUS
-                              ...product.units.map(
-                                (unit) => Container(
-                                  margin: const EdgeInsets.only(bottom: 6),
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF8FAFC),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: AppTheme.cardBorder),
-                                  ),
+                      return Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () =>
+                              _openProductDetailSheet(context, store, product),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
+                                      Text(
+                                        product.namaProduk,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
                                       Row(
                                         children: [
-                                          Expanded(
-                                            child: Text(
-                                              '${unit.barcode} • ${unit.satuan} (Isi ${unit.isiPacking})',
-                                              style: const TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
+                                          Text(
+                                            AppFormatters.rupiah(mainPrice),
+                                            style: const TextStyle(
+                                              fontSize: 15.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppTheme.primaryRed,
                                             ),
                                           ),
-                                          if (store.isAdmin) ...[
-                                            InkWell(
-                                              onTap: () => _showQuickEditPriceDialog(
-                                                context,
-                                                store,
-                                                product,
-                                                unit,
-                                              ),
-                                              child: Container(
-                                                padding: const EdgeInsets.symmetric(
-                                                  horizontal: 7,
-                                                  vertical: 3,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white,
-                                                  borderRadius: BorderRadius.circular(6),
-                                                  border: Border.all(color: AppTheme.cardBorder),
-                                                ),
-                                                child: const Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(Icons.edit, size: 12, color: AppTheme.primaryNavy),
-                                                    SizedBox(width: 3),
-                                                    Text(
-                                                      'Harga',
-                                                      style: TextStyle(
-                                                        fontSize: 10.5,
-                                                        fontWeight: FontWeight.w700,
-                                                        color: AppTheme.primaryNavy,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                          ],
-                                          InkWell(
-                                            onTap: () {
-                                              store.addToCart(product, unit: unit);
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                SnackBar(
-                                                  content: Text(
-                                                    '${product.namaProduk} (${unit.satuan}) masuk keranjang',
-                                                  ),
-                                                  action: SnackBarAction(
-                                                    label: 'KASIR',
-                                                    onPressed: widget.onGoToPos,
-                                                  ),
-                                                ),
-                                              );
-                                            },
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: AppTheme.posGreen,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(Icons.add_shopping_cart, size: 12, color: Colors.white),
-                                                  SizedBox(width: 3),
-                                                  Text(
-                                                    'Jual',
-                                                    style: TextStyle(
-                                                      fontSize: 10.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: Colors.white,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
+                                          Text(
+                                            ' / ${mainUnit.satuan}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade600,
                                             ),
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: 6),
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
                                         children: [
-                                          Expanded(
-                                            child: _PriceTierBox(
-                                              label: '(1) UMUM',
-                                              price: unit.hargaUmum,
-                                              bgColor: AppTheme.umumHighlight,
+                                          Text(
+                                            'Stok: ${product.formatStockBreakdown()}',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: product.stockBase > 10
+                                                  ? AppTheme.posGreen
+                                                  : AppTheme.primaryRed,
                                             ),
                                           ),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: _PriceTierBox(
-                                              label: '(2) RESELER',
-                                              price: unit.hargaReseler,
-                                              bgColor: AppTheme.reselerHighlight,
+                                          if (product.units.length > 1)
+                                            Text(
+                                              '• ${product.units.length} pilihan satuan',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: Colors.grey.shade600,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: _PriceTierBox(
-                                              label: '(3) KHUSUS',
-                                              price: unit.hargaKhusus,
-                                              bgColor: AppTheme.khususHighlight,
-                                            ),
-                                          ),
                                         ],
                                       ),
                                     ],
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 10),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    store.addToCart(product, unit: mainUnit);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${product.namaProduk} masuk ke Kasir',
+                                        ),
+                                        action: SnackBarAction(
+                                          label: 'Buka Kasir',
+                                          onPressed: widget.onGoToPos,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text('+ Jual'),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -558,46 +486,26 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 }
 
-class _PriceTierBox extends StatelessWidget {
+class _SimplePriceItem extends StatelessWidget {
   final String label;
-  final double price;
-  final Color bgColor;
+  final double value;
 
-  const _PriceTierBox({
-    required this.label,
-    required this.price,
-    required this.bgColor,
-  });
+  const _SimplePriceItem({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          Text(
-            AppFormatters.number(price),
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFF0F172A),
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+        Text(
+          AppFormatters.rupiah(value),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+        ),
+      ],
     );
   }
 }

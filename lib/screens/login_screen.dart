@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
-import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -211,54 +210,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 14),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.primaryRed.withValues(alpha: 0.28),
-                                      borderRadius: BorderRadius.circular(99),
-                                      border: Border.all(
-                                        color: const Color(0xFFFCA5A5).withValues(alpha: 0.5),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.bolt_rounded,
-                                          size: 14,
-                                          color: Color(0xFFFDE047),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Flexible(
-                                          child: Text(
-                                            'Flutter + ${RustPosEngine.engineLabel}',
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                  const SizedBox(height: 16),
+                                  const Text(
+                                    'Masuk Aplikasi Toko',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                ),
-                                const SizedBox(height: 18),
-                                const Text(
-                                  'Log on',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
                                 const SizedBox(height: 12),
                                 TextField(
                                   controller: _userCtrl,
@@ -412,7 +372,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             color: AppTheme.primaryRed,
                                           ),
                                         )
-                                      : const Text('Log on'),
+                                      : const Text('Masuk'),
                                 ),
                                 const SizedBox(height: 16),
                                 const Text(

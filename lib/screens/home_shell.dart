@@ -173,17 +173,17 @@ class _HomeShellState extends State<HomeShell> {
     final isDark = store.isDarkMode;
     final titles = isAdmin
         ? const [
-            'Dashboard Toko',
-            'Kasir Penjualan',
-            'Daftar Produk',
-            'Menu Transaksi',
-            'History & Master',
+            'Beranda Toko',
+            'Kasir',
+            'Daftar Barang',
+            'Menu Lainnya',
+            'Riwayat',
           ]
         : const [
-            'Kasir Penjualan',
-            'Daftar Produk',
-            'Menu Kasir',
-            'History Penjualan',
+            'Kasir',
+            'Daftar Barang',
+            'Menu Lainnya',
+            'Riwayat',
           ];
 
     final pages = isAdmin
@@ -206,9 +206,9 @@ class _HomeShellState extends State<HomeShell> {
     final navItems = isAdmin
         ? [
             const _NavItemMeta(
-              icon: Icons.grid_view_outlined,
-              activeIcon: Icons.grid_view_rounded,
-              label: 'Dashboard',
+              icon: Icons.home_outlined,
+              activeIcon: Icons.home_rounded,
+              label: 'Beranda',
             ),
             _NavItemMeta(
               icon: Icons.point_of_sale_outlined,
@@ -219,17 +219,17 @@ class _HomeShellState extends State<HomeShell> {
             const _NavItemMeta(
               icon: Icons.inventory_2_outlined,
               activeIcon: Icons.inventory_2_rounded,
-              label: 'Produk',
+              label: 'Barang',
             ),
             const _NavItemMeta(
-              icon: Icons.swap_horiz_rounded,
-              activeIcon: Icons.swap_horizontal_circle_rounded,
-              label: 'Transaksi',
+              icon: Icons.grid_view_outlined,
+              activeIcon: Icons.grid_view_rounded,
+              label: 'Menu',
             ),
             const _NavItemMeta(
-              icon: Icons.history_rounded,
-              activeIcon: Icons.history_rounded,
-              label: 'History',
+              icon: Icons.receipt_long_outlined,
+              activeIcon: Icons.receipt_long_rounded,
+              label: 'Riwayat',
             ),
           ]
         : [
@@ -242,17 +242,17 @@ class _HomeShellState extends State<HomeShell> {
             const _NavItemMeta(
               icon: Icons.inventory_2_outlined,
               activeIcon: Icons.inventory_2_rounded,
-              label: 'Produk',
+              label: 'Barang',
             ),
             const _NavItemMeta(
-              icon: Icons.swap_horiz_rounded,
-              activeIcon: Icons.swap_horizontal_circle_rounded,
-              label: 'Menu Kasir',
+              icon: Icons.grid_view_outlined,
+              activeIcon: Icons.grid_view_rounded,
+              label: 'Menu',
             ),
             const _NavItemMeta(
-              icon: Icons.history_rounded,
-              activeIcon: Icons.history_rounded,
-              label: 'History',
+              icon: Icons.receipt_long_outlined,
+              activeIcon: Icons.receipt_long_rounded,
+              label: 'Riwayat',
             ),
           ];
 

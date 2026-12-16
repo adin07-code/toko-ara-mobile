@@ -19,208 +19,220 @@ class PosScreen extends StatefulWidget {
 }
 
 class _PosScreenState extends State<PosScreen> {
-  final TextEditingController _barcodeCtrl = TextEditingController();
-  bool? _lastEanValid;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
 
   @override
   void dispose() {
-    _barcodeCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _onBarcodeChanged(String val) {
-    final trimmed = val.trim();
-    if (trimmed.length == 13 && RegExp(r'^\d{13}$').hasMatch(trimmed)) {
-      setState(() => _lastEanValid = RustPosEngine.verifyEan13(trimmed));
-    } else if (_lastEanValid != null) {
-      setState(() => _lastEanValid = null);
-    }
-  }
-
-  void _handleBarcodeSubmit(StoreProvider store) {
-    HapticFeedback.lightImpact();
-    final code = _barcodeCtrl.text.trim();
-    if (code.isEmpty) {
-      _openProductPicker(context, store);
-      return;
-    }
-    final added = store.addByBarcodeOrCode(code);
-    if (added) {
-      _barcodeCtrl.clear();
-      setState(() => _lastEanValid = null);
+  void _onSearchSubmitted(StoreProvider store) {
+    final code = _searchCtrl.text.trim();
+    if (code.isEmpty) return;
+    if (store.addByBarcodeOrCode(code)) {
+      HapticFeedback.lightImpact();
+      _searchCtrl.clear();
+      setState(() => _query = '');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Item $code masuk keranjang (Rust Engine)'),
-          duration: const Duration(milliseconds: 900),
+        const SnackBar(
+          content: Text('Barang masuk ke keranjang'),
+          duration: Duration(milliseconds: 800),
         ),
       );
-    } else {
-      _openProductPicker(context, store, initialQuery: code);
     }
   }
 
-  Future<void> _openProductPicker(
+  Future<void> _openCustomerPicker(
     BuildContext context,
-    StoreProvider store, {
-    String initialQuery = '',
-  }) async {
-    String query = initialQuery;
+    StoreProvider store,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final tier = store.activeCustomer.priceTier;
-            final filtered = store.products.where((p) {
-              if (query.isEmpty) return true;
-              final q = query.toLowerCase();
-              return p.namaProduk.toLowerCase().contains(q) ||
-                  p.units.any((u) => u.barcode.toLowerCase().contains(q));
-            }).toList();
-
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.85,
-              maxChildSize: 0.95,
-              builder: (_, scrollCtrl) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade400,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Cari Produk',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryRed.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'Harga: ${tier.label}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.primaryRed,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      autofocus: true,
-                      controller: TextEditingController(text: query)
-                        ..selection = TextSelection.collapsed(
-                          offset: query.length,
-                        ),
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search_rounded),
-                        hintText: 'Ketik kode barcode atau nama produk...',
-                      ),
-                      onChanged: (v) => setModalState(() => query = v),
-                    ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: ListView.separated(
-                        controller: scrollCtrl,
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final prod = filtered[idx];
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          prod.namaProduk,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Stok: ${prod.formatStockBreakdown()}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: prod.stockBase > 10
-                                              ? AppTheme.posGreen
-                                              : AppTheme.primaryRed,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: prod.units.map((unit) {
-                                      final price = unit.priceForTier(tier);
-                                      return ActionChip(
-                                        label: Text(
-                                          '${unit.satuan} (${unit.isiPacking}) • ${AppFormatters.rupiah(price)}',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        avatar: const Icon(
-                                          Icons.add_shopping_cart_rounded,
-                                          size: 15,
-                                          color: AppTheme.primaryRed,
-                                        ),
-                                        onPressed: () {
-                                          HapticFeedback.lightImpact();
-                                          store.addToCart(prod, unit: unit);
-                                          Navigator.pop(ctx);
-                                        },
-                                      );
-                                    }).toList(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
-            );
-          },
-        );
-      },
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Pilih Pembeli',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Harga barang otomatis menyesuaikan jenis pembeli (Umum / Reseller / Khusus).',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 12),
+            ...store.customers.map((c) {
+              final active = c.id == store.activeCustomer.id;
+              return ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                tileColor: active
+                    ? AppTheme.primaryRed.withValues(alpha: 0.08)
+                    : null,
+                leading: CircleAvatar(
+                  backgroundColor: active
+                      ? AppTheme.primaryRed
+                      : Colors.grey.shade200,
+                  child: Icon(
+                    Icons.person_rounded,
+                    color: active ? Colors.white : Colors.grey.shade700,
+                    size: 20,
+                  ),
+                ),
+                title: Text(
+                  c.nama,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'Harga ${c.priceTier.label}${c.piutang > 0 ? ' • Kasbon ${AppFormatters.rupiah(c.piutang)}' : ''}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: active
+                    ? const Icon(
+                        Icons.check_circle_rounded,
+                        color: AppTheme.primaryRed,
+                      )
+                    : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  store.setActiveCustomer(c.id);
+                  Navigator.pop(ctx);
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMoreOptions(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Opsi Tambahan Kasir',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.calendar_today_rounded, color: AppTheme.primaryRed),
+              title: const Text('Tanggal Transaksi'),
+              subtitle: Text(AppFormatters.dateIndoFull(store.posTransactionDate)),
+              trailing: const Text('Ubah', style: TextStyle(color: AppTheme.primaryRed, fontWeight: FontWeight.w700)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: store.posTransactionDate,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2030),
+                );
+                if (picked != null) store.setPosDate(picked);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.badge_outlined, color: AppTheme.primaryRed),
+              title: const Text('Sales / Petugas'),
+              subtitle: Text(store.selectedSalesName),
+              trailing: DropdownButton<String>(
+                underline: const SizedBox.shrink(),
+                value: store.selectedSalesName,
+                items: SeedData.salesList
+                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    store.setSalesPerson(v);
+                    Navigator.pop(ctx);
+                  }
+                },
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.shopping_bag_outlined, color: AppTheme.primaryRed),
+              title: const Text('Muat Pesanan Masuk (Order)'),
+              subtitle: Text(
+                '${store.orders.where((o) => o.status != "SELESAI").length} pesanan menunggu',
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openOrderPicker(context, store);
+              },
+            ),
+            if (store.sales.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.print_rounded, color: AppTheme.primaryRed),
+                title: const Text('Cetak Ulang Struk Terakhir'),
+                subtitle: Text(store.sales.first.invoiceNo),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => ReceiptDialog(
+                      transaction: store.sales.first,
+                      branch: store.activeBranch,
+                    ),
+                  );
+                },
+              ),
+            if (store.cart.isNotEmpty)
+              ListTile(
+                leading: Icon(Icons.delete_sweep_rounded, color: Colors.red.shade700),
+                title: Text(
+                  'Kosongkan Keranjang',
+                  style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w700),
+                ),
+                onTap: () {
+                  store.clearCart();
+                  Navigator.pop(ctx);
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -236,21 +248,21 @@ class _PosScreenState extends State<PosScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Cari Order Customer / Online',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              'Pesanan Pelanggan',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 10),
             if (pendingOrders.isEmpty)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
+                padding: EdgeInsets.symmetric(vertical: 20),
                 child: Text(
-                  'Belum ada order masuk.',
+                  'Belum ada pesanan masuk.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.grey),
                 ),
@@ -261,31 +273,101 @@ class _PosScreenState extends State<PosScreen> {
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
                     title: Text(
-                      '${ord.orderNo} • ${ord.customerName}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
+                      ord.customerName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
-                      '${ord.items.length} item • ${AppFormatters.rupiah(ord.total)} (${ord.status})',
+                      '${ord.items.length} barang • ${AppFormatters.rupiah(ord.total)}',
                     ),
                     trailing: ElevatedButton(
                       onPressed: () {
-                        HapticFeedback.lightImpact();
                         store.loadOrderToCart(ord);
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Order ${ord.orderNo} dimuat ke kasir'),
-                          ),
-                        );
+                        _openCartAndPaySheet(context, store);
                       },
-                      child: const Text('Muat'),
+                      child: const Text('Buka'),
                     ),
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickUnitIfMultiple(
+    BuildContext context,
+    StoreProvider store,
+    Product product,
+  ) async {
+    HapticFeedback.lightImpact();
+    if (product.units.length == 1) {
+      store.addToCart(product, unit: product.defaultUnit);
+      return;
+    }
+
+    final tier = store.activeCustomer.priceTier;
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              product.namaProduk,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pilih satuan yang dibeli (${tier.label}):',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 12),
+            ...product.units.map((u) {
+              final price = u.priceForTier(tier);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text(
+                    '1 ${u.satuan} (Isi ${u.isiPacking})',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    AppFormatters.rupiah(price),
+                    style: const TextStyle(
+                      color: AppTheme.primaryRed,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                  trailing: ElevatedButton(
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      store.addToCart(product, unit: u);
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('+ Tambah'),
+                  ),
+                ),
+              );
+            }),
           ],
         ),
       ),
@@ -314,43 +396,38 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(
-            item.namaProduk,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
+          title: Text(item.namaProduk, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Ganti Satuan',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                children: product.units.map((u) {
-                  final active = u.satuan == selectedUnit.satuan;
-                  return ChoiceChip(
-                    label: Text('${u.satuan} (${u.isiPacking})'),
-                    selected: active,
-                    onSelected: (_) {
-                      setDialogState(() {
-                        selectedUnit = u;
-                        priceCtrl.text = u
-                            .priceForTier(store.activeCustomer.priceTier)
-                            .toStringAsFixed(0);
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 12),
+              if (product.units.length > 1) ...[
+                const Text('Satuan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: product.units.map((u) {
+                    return ChoiceChip(
+                      label: Text(u.satuan),
+                      selected: u.satuan == selectedUnit.satuan,
+                      onSelected: (_) {
+                        setDialogState(() {
+                          selectedUnit = u;
+                          priceCtrl.text = u
+                              .priceForTier(store.activeCustomer.priceTier)
+                              .toStringAsFixed(0);
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: priceCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Rubah Harga @ (Rp)',
+                  labelText: 'Harga per barang',
                   prefixText: 'Rp ',
                 ),
               ),
@@ -359,7 +436,7 @@ class _PosScreenState extends State<PosScreen> {
                 controller: discCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Disc 1 (%)',
+                  labelText: 'Diskon (%)',
                   suffixText: '%',
                 ),
               ),
@@ -368,7 +445,7 @@ class _PosScreenState extends State<PosScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('BATAL'),
+              child: const Text('Batal'),
             ),
             ElevatedButton(
               onPressed: () {
@@ -383,10 +460,227 @@ class _PosScreenState extends State<PosScreen> {
                 );
                 Navigator.pop(ctx);
               },
-              child: const Text('SIMPAN'),
+              child: const Text('Simpan'),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openCartAndPaySheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    if (store.cart.isEmpty) return;
+    HapticFeedback.mediumImpact();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          if (st.cart.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Keranjang kosong.',
+                textAlign: TextAlign.center,
+              ),
+            );
+          }
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            maxChildSize: 0.92,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Keranjang Belanja',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          st.clearCart();
+                          Navigator.pop(ctx);
+                        },
+                        child: const Text(
+                          'Hapus Semua',
+                          style: TextStyle(color: AppTheme.primaryRed),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollCtrl,
+                      itemCount: st.cart.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final item = st.cart[idx];
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: () => _openEditCartItemDialog(
+                                      context,
+                                      st,
+                                      idx,
+                                      item,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.namaProduk,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${AppFormatters.rupiah(item.hargaSatuan)} / ${item.satuan}${item.discountPercent > 0 ? " (-${item.discountPercent.toStringAsFixed(0)}%)" : ""} • Ketuk untuk ubah',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          AppFormatters.rupiah(item.subtotal),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.primaryRed,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryRed.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.remove_rounded,
+                                          size: 18,
+                                          color: AppTheme.primaryRed,
+                                        ),
+                                        onPressed: () {
+                                          HapticFeedback.selectionClick();
+                                          st.updateCartQty(idx, item.qty - 1);
+                                        },
+                                      ),
+                                      Text(
+                                        '${item.qty}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 18,
+                                          color: AppTheme.primaryRed,
+                                        ),
+                                        onPressed: () {
+                                          HapticFeedback.selectionClick();
+                                          st.updateCartQty(idx, item.qty + 1);
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryRed.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Total (${st.cartTotalQty} barang)',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          AppFormatters.rupiah(st.cartTotal),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 20,
+                            color: AppTheme.primaryRed,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    icon: const Icon(Icons.payments_rounded),
+                    label: const Text('Lanjut ke Pembayaran'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openPaymentDialog(context, st);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -395,14 +689,7 @@ class _PosScreenState extends State<PosScreen> {
     BuildContext context,
     StoreProvider store,
   ) async {
-    if (store.cart.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Keranjang belanja masih kosong')),
-      );
-      return;
-    }
-
-    HapticFeedback.mediumImpact();
+    if (store.cart.isEmpty) return;
     final total = store.cartTotal;
     String method = 'TUNAI';
     final paidCtrl = TextEditingController(text: total.toStringAsFixed(0));
@@ -439,20 +726,11 @@ class _PosScreenState extends State<PosScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Row(
-                  children: [
-                    Icon(Icons.payments_rounded, color: AppTheme.primaryRed),
-                    SizedBox(width: 8),
-                    Text(
-                      'SIMPAN / PAYMENT',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
+                const Text(
+                  'Pembayaran',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -463,11 +741,8 @@ class _PosScreenState extends State<PosScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'TOTAL TAGIHAN',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white70,
-                        ),
+                        'Total Belanja',
+                        style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700),
                       ),
                       Text(
                         AppFormatters.rupiah(total),
@@ -482,20 +757,25 @@ class _PosScreenState extends State<PosScreen> {
                 ),
                 const SizedBox(height: 12),
                 Row(
-                  children: ['TUNAI', 'TRANSFER', 'PIUTANG'].map((m) {
-                    final selected = method == m;
+                  children: [
+                    ('TUNAI', 'Tunai'),
+                    ('TRANSFER', 'Transfer'),
+                    ('PIUTANG', 'Kasbon'),
+                  ].map((pair) {
+                    final selected = method == pair.$1;
                     return Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 3),
                         child: ChoiceChip(
-                          label: Center(child: Text(m)),
+                          label: Center(child: Text(pair.$2)),
                           selected: selected,
                           onSelected: (_) {
                             HapticFeedback.selectionClick();
                             setSheetState(() {
-                              method = m;
-                              paidCtrl.text =
-                                  m == 'PIUTANG' ? '0' : total.toStringAsFixed(0);
+                              method = pair.$1;
+                              paidCtrl.text = pair.$1 == 'PIUTANG'
+                                  ? '0'
+                                  : total.toStringAsFixed(0);
                             });
                           },
                         ),
@@ -507,8 +787,9 @@ class _PosScreenState extends State<PosScreen> {
                 TextField(
                   controller: paidCtrl,
                   keyboardType: TextInputType.number,
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                   decoration: const InputDecoration(
-                    labelText: 'Nominal Bayar (Rp)',
+                    labelText: 'Uang Diterima',
                     prefixText: 'Rp ',
                   ),
                   onChanged: (_) => setSheetState(() {}),
@@ -524,19 +805,12 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     ),
                     ActionChip(
-                      label: const Text('50.000'),
-                      onPressed: () =>
-                          setSheetState(() => paidCtrl.text = '50000'),
+                      label: const Text('Rp 50.000'),
+                      onPressed: () => setSheetState(() => paidCtrl.text = '50000'),
                     ),
                     ActionChip(
-                      label: const Text('100.000'),
-                      onPressed: () =>
-                          setSheetState(() => paidCtrl.text = '100000'),
-                    ),
-                    ActionChip(
-                      label: const Text('200.000'),
-                      onPressed: () =>
-                          setSheetState(() => paidCtrl.text = '200000'),
+                      label: const Text('Rp 100.000'),
+                      onPressed: () => setSheetState(() => paidCtrl.text = '100000'),
                     ),
                   ],
                 ),
@@ -545,17 +819,15 @@ class _PosScreenState extends State<PosScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      change >= 0 ? 'Kembalian' : 'Sisa Masuk Piutang',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      change >= 0 ? 'Kembalian' : 'Masuk Kasbon',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
                     Text(
                       AppFormatters.rupiah(change.abs()),
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: 18,
                         fontWeight: FontWeight.w900,
-                        color: change >= 0
-                            ? AppTheme.posGreen
-                            : AppTheme.primaryRed,
+                        color: change >= 0 ? AppTheme.posGreen : AppTheme.primaryRed,
                       ),
                     ),
                   ],
@@ -563,11 +835,10 @@ class _PosScreenState extends State<PosScreen> {
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryRed,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                   icon: const Icon(Icons.check_circle_rounded),
-                  label: const Text('PROSES & CETAK STRUK'),
+                  label: const Text('Selesai & Lihat Struk'),
                   onPressed: () async {
                     HapticFeedback.heavyImpact();
                     final tx = await store.completeSale(
@@ -598,597 +869,223 @@ class _PosScreenState extends State<PosScreen> {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
     final customer = store.activeCustomer;
-    final branch = store.activeBranch;
-    final isDark = store.isDarkMode;
-    final quickProducts = store.products.take(6).toList();
+    final tier = customer.priceTier;
+
+    final filtered = store.products.where((p) {
+      if (_query.trim().isEmpty) return true;
+      final q = _query.toLowerCase();
+      return p.namaProduk.toLowerCase().contains(q) ||
+          p.units.any((u) => u.barcode.toLowerCase().contains(q));
+    }).toList();
 
     return Column(
       children: [
-        // Sleek Red Gradient POS Header
-        Container(
-          decoration: BoxDecoration(
-            gradient: isDark
-                ? AppTheme.darkRedHeroGradient
-                : AppTheme.redHeroGradient,
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(22),
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+        // 1 Simple Clean Header Strip: Pembeli + Opsi Lain
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
           child: Column(
             children: [
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              branch.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 15,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.bolt_rounded,
-                                    size: 11,
-                                    color: Color(0xFFFDE047),
-                                  ),
-                                  Text(
-                                    'Rust',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          branch.address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'ITEM: ${store.cartItemCount} (${store.cartTotalQty} qty)',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.primaryRed,
-                          ),
-                        ),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: store.cartTotal),
-                          duration: const Duration(milliseconds: 300),
-                          builder: (_, val, _) => Text(
-                            AppFormatters.rupiah(val),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              // Compact Interactive Metadata Chips (Date, Sales, Customer)
-              Row(
-                children: [
-                  Expanded(
                     child: InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: store.posTransactionDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2030),
-                        );
-                        if (picked != null) store.setPosDate(picked);
-                      },
+                      onTap: () => _openCustomerPicker(context, store),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 7,
+                          horizontal: 12,
+                          vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(10),
+                          color: AppTheme.primaryRed.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
                           children: [
                             const Icon(
-                              Icons.calendar_today_rounded,
-                              size: 13,
-                              color: Colors.white,
+                              Icons.person_rounded,
+                              size: 18,
+                              color: AppTheme.primaryRed,
                             ),
-                            const SizedBox(width: 5),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                AppFormatters.dateShort(
-                                  store.posTransactionDate,
-                                ),
+                                '${customer.nama} (${tier.label})',
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
                                 ),
                               ),
+                            ),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppTheme.primaryRed,
                             ),
                           ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          isDense: true,
-                          dropdownColor: const Color(0xFF2B1014),
-                          iconEnabledColor: Colors.white,
-                          value: store.selectedSalesName,
-                          items: SeedData.salesList
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s,
-                                  child: Text(
-                                    'Sales: $s',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) store.setSalesPerson(v);
-                          },
-                        ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: 'Opsi Lain (Tanggal, Sales, Order, Cetak Ulang)',
+                    style: IconButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
+                    onPressed: () => _openMoreOptions(context, store),
+                    icon: const Icon(Icons.more_vert_rounded),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    isDense: true,
-                    dropdownColor: const Color(0xFF2B1014),
-                    iconEnabledColor: Colors.white,
-                    value: customer.id,
-                    items: store.customers
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                              'Customer: ${c.nama} [${c.priceTier.label}]${c.piutang > 0 ? " • Piutang ${AppFormatters.number(c.piutang)}" : ""}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (id) {
-                      if (id != null) {
-                        HapticFeedback.selectionClick();
-                        store.setActiveCustomer(id);
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Barcode Input + Rust EAN-13 Validator + Quick Actions
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _barcodeCtrl,
-                  onChanged: _onBarcodeChanged,
-                  decoration: InputDecoration(
-                    hintText: 'Scan / Ketik Barcode atau Nama...',
-                    prefixIcon: const Icon(
-                      Icons.qr_code_scanner_rounded,
-                      size: 20,
-                      color: AppTheme.primaryRed,
-                    ),
-                    suffixIcon: _lastEanValid != null
-                        ? Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Icon(
-                              _lastEanValid!
-                                  ? Icons.verified_rounded
-                                  : Icons.info_outline_rounded,
-                              color: _lastEanValid!
-                                  ? AppTheme.posGreen
-                                  : Colors.orange,
-                              size: 20,
-                            ),
-                          )
-                        : IconButton(
-                            icon: const Icon(Icons.search_rounded),
-                            tooltip: 'Cari Produk',
-                            onPressed: () => _handleBarcodeSubmit(store),
-                          ),
-                  ),
-                  onSubmitted: (_) => _handleBarcodeSubmit(store),
-                ),
-              ),
-              const SizedBox(width: 6),
-              IconButton.filled(
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.primaryRed,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                tooltip: 'Cari Produk',
-                onPressed: () => _openProductPicker(context, store),
-                icon: const Icon(
-                  Icons.add_shopping_cart_rounded,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton.filledTonal(
-                style: IconButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                tooltip: 'Cari Order Customer',
-                onPressed: () => _openOrderPicker(context, store),
-                icon: Badge(
-                  isLabelVisible: store.orders.any((o) => o.status == 'PENDING'),
-                  backgroundColor: AppTheme.primaryRed,
-                  label: Text(
-                    '${store.orders.where((o) => o.status == 'PENDING').length}',
-                  ),
-                  child: const Icon(Icons.receipt_long_rounded),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // 1-Tap Quick-Add Popular Products Strip (Interactive!)
-        if (quickProducts.isNotEmpty)
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              scrollDirection: Axis.horizontal,
-              itemCount: quickProducts.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (_, idx) {
-                final p = quickProducts[idx];
-                return ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(
-                    Icons.add_circle_rounded,
-                    size: 15,
+              const SizedBox(height: 10),
+              // 1 Big Clear Search / Scan Bar
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v),
+                onSubmitted: (_) => _onSearchSubmitted(store),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama barang atau scan barcode...',
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
                     color: AppTheme.primaryRed,
                   ),
-                  label: Text(
-                    p.namaProduk,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    store.addToCart(p);
-                  },
-                );
-              },
-            ),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                ),
+              ),
+            ],
           ),
+        ),
 
-        // Cart List with Swipe-to-Delete
+        // Simple 2-Column Product Tap Grid (Super Easy for Beginners!)
         Expanded(
-          child: store.cart.isEmpty
-              ? Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryRed.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.point_of_sale_rounded,
-                            size: 40,
-                            color: AppTheme.primaryRed,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Keranjang Kasir Siap',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Ketuk produk cepat di atas, scan barcode, atau tekan Cari Produk.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.grey.shade600,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          onPressed: () => _openProductPicker(context, store),
-                          icon: const Icon(Icons.search_rounded),
-                          label: const Text('Cari Produk Sekarang'),
-                        ),
-                      ],
-                    ),
+          child: filtered.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Barang tidak ditemukan',
+                    style: TextStyle(color: Colors.grey, fontSize: 14),
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                  itemCount: store.cart.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+              : GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                  itemCount: filtered.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 1.05,
+                  ),
                   itemBuilder: (_, idx) {
-                    final item = store.cart[idx];
-                    return Dismissible(
-                      key: ValueKey('${item.productId}-${item.satuan}-$idx'),
-                      direction: DismissDirection.endToStart,
-                      background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 18),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryRed,
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: const Icon(
-                          Icons.delete_outline_rounded,
-                          color: Colors.white,
+                    final prod = filtered[idx];
+                    final defaultPrice = prod.defaultUnit.priceForTier(tier);
+                    final qtyInCart = store.cart
+                        .where((c) => c.productId == prod.id)
+                        .fold<int>(0, (s, c) => s + c.qty);
+
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(
+                          color: qtyInCart > 0
+                              ? AppTheme.primaryRed
+                              : Theme.of(context).dividerColor.withValues(alpha: 0.25),
+                          width: qtyInCart > 0 ? 1.8 : 1,
                         ),
                       ),
-                      onDismissed: (_) {
-                        HapticFeedback.mediumImpact();
-                        store.removeCartItem(idx);
-                      },
-                      child: Card(
+                      child: InkWell(
+                        onTap: () => _pickUnitIfMultiple(context, store, prod),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.namaProduk,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${item.cabang} • ${item.barcode}',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.grey.shade600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 19,
-                                      color: AppTheme.primaryRed,
-                                    ),
-                                    onPressed: () {
-                                      HapticFeedback.lightImpact();
-                                      store.removeCartItem(idx);
-                                    },
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Container(
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.primaryRed.withValues(
-                                        alpha: 0.08,
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        InkWell(
-                                          onTap: () {
-                                            HapticFeedback.selectionClick();
-                                            store.updateCartQty(
-                                              idx,
-                                              item.qty - 1,
-                                            );
-                                          },
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(6),
-                                            child: Icon(
-                                              Icons.remove_rounded,
-                                              size: 16,
-                                              color: AppTheme.primaryRed,
-                                            ),
-                                          ),
-                                        ),
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                          ),
-                                          child: Text(
-                                            '${item.qty}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                        ),
-                                        InkWell(
-                                          onTap: () {
-                                            HapticFeedback.selectionClick();
-                                            store.updateCartQty(
-                                              idx,
-                                              item.qty + 1,
-                                            );
-                                          },
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(6),
-                                            child: Icon(
-                                              Icons.add_rounded,
-                                              size: 16,
-                                              color: AppTheme.primaryRed,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                    decoration: BoxDecoration(
+                                      color: prod.stockBase > 10
+                                          ? AppTheme.posGreen.withValues(alpha: 0.12)
+                                          : AppTheme.primaryRed.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'Stok ${prod.stockBase}',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: prod.stockBase > 10
+                                            ? AppTheme.posGreen
+                                            : AppTheme.primaryRed,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  InkWell(
-                                    onTap: () => _openEditCartItemDialog(
-                                      context,
-                                      store,
-                                      idx,
-                                      item,
-                                    ),
-                                    child: Container(
+                                  if (qtyInCart > 0)
+                                    Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 8,
-                                        vertical: 6,
+                                        vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: AppTheme.primaryRed.withValues(
-                                          alpha: 0.08,
-                                        ),
-                                        borderRadius: BorderRadius.circular(10),
+                                        color: AppTheme.primaryRed,
+                                        borderRadius: BorderRadius.circular(99),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            '${item.satuan} @ ${AppFormatters.number(item.hargaSatuan)}',
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppTheme.primaryRed,
-                                            ),
-                                          ),
-                                          if (item.discountPercent > 0)
-                                            Text(
-                                              ' -${item.discountPercent.toStringAsFixed(0)}%',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w900,
-                                                color: AppTheme.posGreen,
-                                              ),
-                                            ),
-                                          const SizedBox(width: 3),
-                                          const Icon(
-                                            Icons.edit_rounded,
-                                            size: 12,
-                                            color: AppTheme.primaryRed,
-                                          ),
-                                        ],
+                                      child: Text(
+                                        '${qtyInCart}x',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const Spacer(),
+                                ],
+                              ),
+                              Text(
+                                prod.namaProduk,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                  height: 1.25,
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                   Text(
-                                    AppFormatters.rupiah(item.subtotal),
+                                    AppFormatters.rupiah(defaultPrice),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w900,
-                                      fontSize: 14,
+                                      fontSize: 15,
                                       color: AppTheme.primaryRed,
+                                    ),
+                                  ),
+                                  Text(
+                                    prod.units.length > 1
+                                        ? 'per ${prod.defaultUnit.satuan} • ${prod.units.length} satuan'
+                                        : 'per ${prod.defaultUnit.satuan}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.grey.shade600,
                                     ),
                                   ),
                                 ],
@@ -1202,73 +1099,86 @@ class _PosScreenState extends State<PosScreen> {
                 ),
         ),
 
-        // Modern Sticky Bottom Payment Bar
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.darkCardBg : Colors.white,
-            border: Border(
-              top: BorderSide(
-                color: isDark ? AppTheme.darkCardBorder : AppTheme.cardBorder,
+        // Floating Red Checkout Bar (Appears cleanly when cart has items!)
+        if (store.cart.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => _openCartAndPaySheet(context, store),
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.redHeroGradient,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.primaryRed.withValues(alpha: 0.35),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${store.cartTotalQty} Barang',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          AppFormatters.rupiah(store.cartTotal),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                          ),
+                        ),
+                      ),
+                      const Row(
+                        children: [
+                          Text(
+                            'Bayar',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          child: Row(
-            children: [
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Baru'),
-                onPressed: store.cart.isEmpty
-                    ? null
-                    : () {
-                        HapticFeedback.lightImpact();
-                        store.clearCart();
-                      },
-              ),
-              const SizedBox(width: 6),
-              if (store.sales.isNotEmpty)
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 12,
-                    ),
-                  ),
-                  onPressed: () {
-                    showDialog<void>(
-                      context: context,
-                      builder: (_) => ReceiptDialog(
-                        transaction: store.sales.first,
-                        branch: store.activeBranch,
-                      ),
-                    );
-                  },
-                  child: const Icon(Icons.print_rounded, size: 20),
-                ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryRed,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                  icon: const Icon(Icons.payments_rounded),
-                  label: Text(
-                    'BAYAR (${AppFormatters.number(store.cartTotal)})',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onPressed: () => _openPaymentDialog(context, store),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }

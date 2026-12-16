@@ -147,20 +147,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   runSpacing: 6,
                   children: [
                     _HeroBadge(
-                      icon: Icons.bolt_rounded,
-                      iconColor: const Color(0xFFFDE047),
-                      text: RustPosEngine.engineLabel,
-                    ),
-                    _HeroBadge(
                       icon: Icons.trending_up_rounded,
                       iconColor: const Color(0xFF86EFAC),
                       text:
-                          'Margin ${store.todayMarginPercent.toStringAsFixed(1)}%',
+                          'Untung ${store.todayMarginPercent.toStringAsFixed(1)}%',
                     ),
                     _HeroBadge(
                       icon: Icons.account_balance_wallet_outlined,
                       iconColor: Colors.white,
-                      text: 'Profit ${_mask(store.todaySalesProfit)}',
+                      text: 'Laba ${_mask(store.todaySalesProfit)}',
                     ),
                   ],
                 ),
@@ -470,20 +465,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Fast Moving Last 30 Days',
+                          'Barang Paling Laku (30 Hari)',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
                           ),
-                        ),
-                      ),
-                      Text(
-                        'Terlaris',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],

@@ -19,173 +19,114 @@ class TransactionsMenuScreen extends StatelessWidget {
 
     final isAdmin = store.isAdmin;
     final items = [
-      _MenuAction(
-        title: 'Penjualan (Kasir)',
-        subtitle: 'Transaksi kasir POS utama',
-        icon: Icons.point_of_sale,
-        color: AppTheme.kpiSalesTeal,
-        onTap: onGoToPos,
-      ),
       if (isAdmin)
         _MenuAction(
-          title: 'Pembelian',
-          subtitle: 'Restok barang dari supplier',
-          icon: Icons.add_business,
-          color: AppTheme.kpiPurchaseGreen,
+          title: 'Restok Barang (Pembelian)',
+          subtitle: 'Tambah stok barang masuk dari supplier',
+          icon: Icons.add_business_rounded,
+          color: const Color(0xFF059669),
           onTap: () => _openPurchaseSheet(context, store),
         ),
       _MenuAction(
-        title: 'Retur Penjualan',
-        subtitle: 'Pengembalian barang customer',
-        icon: Icons.assignment_return_outlined,
+        title: 'Barang Kembali (Retur)',
+        subtitle: 'Catat barang yang dikembalikan pembeli',
+        icon: Icons.assignment_return_rounded,
         color: Colors.orange.shade700,
         onTap: () => _openReturnSheet(context, store, 'PENJUALAN'),
       ),
       if (isAdmin)
         _MenuAction(
-          title: 'Retur Pembelian',
-          subtitle: 'Pengembalian barang ke supplier',
-          icon: Icons.keyboard_return,
+          title: 'Retur ke Supplier',
+          subtitle: 'Kembalikan barang rusak ke pemasok',
+          icon: Icons.keyboard_return_rounded,
           color: Colors.deepOrange.shade700,
           onTap: () => _openReturnSheet(context, store, 'PEMBELIAN'),
         ),
       if (isAdmin)
         _MenuAction(
-          title: 'Stok Opname',
-          subtitle: 'Penyesuaian stok fisik & sistem',
-          icon: Icons.fact_check_outlined,
-          color: AppTheme.primaryNavy,
+          title: 'Cek Stok Fisik (Opname)',
+          subtitle: 'Sesuaikan jumlah barang di rak & aplikasi',
+          icon: Icons.fact_check_rounded,
+          color: AppTheme.primaryRed,
           onTap: () => _openStockOpnameSheet(context, store),
         ),
       if (isAdmin)
         _MenuAction(
-          title: 'Piutang Customer',
-          subtitle: AppFormatters.rupiah(store.totalReceivables),
-          icon: Icons.account_balance_wallet_outlined,
+          title: 'Kasbon / Piutang Pembeli',
+          subtitle: 'Total kasbon: ${AppFormatters.rupiah(store.totalReceivables)}',
+          icon: Icons.account_balance_wallet_rounded,
           color: Colors.amber.shade800,
           onTap: () => _openReceivablesSheet(context, store),
         ),
       if (isAdmin)
         _MenuAction(
-          title: 'Hutang Supplier',
-          subtitle: AppFormatters.rupiah(store.totalPayables),
-          icon: Icons.payments_outlined,
+          title: 'Tagihan / Hutang Supplier',
+          subtitle: 'Total tagihan: ${AppFormatters.rupiah(store.totalPayables)}',
+          icon: Icons.payments_rounded,
           color: Colors.red.shade700,
           onTap: () => _openPayablesSheet(context, store),
         ),
       _MenuAction(
-        title: 'Order Customer',
-        subtitle: '${store.orders.where((o) => o.status == 'PENDING').length} order menunggu',
-        icon: Icons.shopping_bag_outlined,
+        title: 'Pesanan Pelanggan (Order)',
+        subtitle:
+            '${store.orders.where((o) => o.status == 'PENDING').length} pesanan sedang menunggu',
+        icon: Icons.shopping_bag_rounded,
         color: Colors.indigo,
         onTap: () => _openCreateOrderSheet(context, store),
       ),
       _MenuAction(
-        title: 'Barcode & Price Tag',
-        subtitle: 'Preview label harga produk',
-        icon: Icons.qr_code_2,
+        title: 'Label Harga & Barcode',
+        subtitle: 'Lihat stiker harga untuk dipasang di rak toko',
+        icon: Icons.qr_code_2_rounded,
         color: Colors.teal.shade700,
         onTap: () => _openPriceTagPreview(context, store),
       ),
       _MenuAction(
-        title: 'Absensi Shift',
-        subtitle: '${store.attendance.length} log absensi',
-        icon: Icons.fingerprint,
+        title: 'Absen Masuk / Pulang',
+        subtitle: 'Catat jam kerja shift (${store.attendance.length} catatan)',
+        icon: Icons.fingerprint_rounded,
         color: const Color(0xFF7C3AED),
         onTap: () => _openAttendanceSheet(context, store),
       ),
     ];
 
-    return ListView(
+    return ListView.separated(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                const Icon(Icons.swap_horiz_rounded, color: AppTheme.primaryNavy, size: 28),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Modul Transaksi Toko',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        'Cabang aktif: ${store.activeBranch.name} (${store.activeBranch.code})',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (_, idx) {
+        final item = items[idx];
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: items.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.25,
-          ),
-          itemBuilder: (_, idx) {
-            final item = items[idx];
-            return Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: item.onTap,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: item.color.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(item.icon, color: item.color, size: 24),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+            leading: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: item.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
               ),
-            );
-          },
-        ),
-      ],
+              child: Icon(item.icon, color: item.color, size: 24),
+            ),
+            title: Text(
+              item.title,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+            ),
+            subtitle: Text(
+              item.subtitle,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.grey.shade400,
+            ),
+            onTap: item.onTap,
+          ),
+        );
+      },
     );
   }
 
