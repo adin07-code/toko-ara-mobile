@@ -9,6 +9,7 @@ class AppUpdateInfo {
   final String latestVersionName;
   final int latestVersionCode;
   final String apkUrl;
+  final String apkSha256;
   final String changelog;
 
   const AppUpdateInfo({
@@ -17,10 +18,12 @@ class AppUpdateInfo {
     required this.latestVersionName,
     required this.latestVersionCode,
     required this.apkUrl,
+    required this.apkSha256,
     required this.changelog,
   });
 
-  bool get hasUpdate => latestVersionCode > currentVersionCode && apkUrl.isNotEmpty;
+  bool get hasUpdate =>
+      latestVersionCode > currentVersionCode && apkUrl.isNotEmpty;
 }
 
 class AppUpdateService {
@@ -30,18 +33,25 @@ class AppUpdateService {
   static const String updateManifestUrl =
       'https://adinnugraha.site/toko-ara/app_update.json';
 
+  static Future<void> setScreenSecure(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<bool>('setScreenSecure', {'enabled': enabled});
+    } catch (_) {}
+  }
+
   static Future<({String versionName, int versionCode})> getLocalVersion() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return (versionName: '1.1.0', versionCode: 2);
+      return (versionName: '1.2.0', versionCode: 3);
     }
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
       return (
-        versionName: res?['versionName'] as String? ?? '1.1.0',
-        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 2,
+        versionName: res?['versionName'] as String? ?? '1.2.0',
+        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 3,
       );
     } catch (_) {
-      return (versionName: '1.1.0', versionCode: 2);
+      return (versionName: '1.2.0', versionCode: 3);
     }
   }
 
@@ -61,9 +71,12 @@ class AppUpdateService {
         currentVersionName: local.versionName,
         currentVersionCode: local.versionCode,
         latestVersionName: data['versionName'] as String? ?? local.versionName,
-        latestVersionCode: (data['versionCode'] as num?)?.toInt() ?? local.versionCode,
+        latestVersionCode:
+            (data['versionCode'] as num?)?.toInt() ?? local.versionCode,
         apkUrl: data['apkUrl'] as String? ?? '',
-        changelog: data['changelog'] as String? ?? 'Pembaruan fitur & tampilan TokoAra.',
+        apkSha256: data['apkSha256'] as String? ?? '',
+        changelog: data['changelog'] as String? ??
+            'Pembaruan keamanan & fitur TokoAra.',
       );
     } catch (_) {
       return null;
@@ -72,6 +85,7 @@ class AppUpdateService {
 
   static Future<void> downloadAndInstall({
     required String apkUrl,
+    required String apkSha256,
     required ValueChanged<int> onProgress,
   }) async {
     _channel.setMethodCallHandler((call) async {
@@ -83,6 +97,7 @@ class AppUpdateService {
     try {
       await _channel.invokeMethod<bool>('downloadAndInstallApk', {
         'url': apkUrl,
+        'sha256': apkSha256,
       });
     } finally {
       _channel.setMethodCallHandler(null);

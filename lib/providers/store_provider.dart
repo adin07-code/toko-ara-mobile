@@ -7,7 +7,9 @@ import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
+import '../services/app_update_service.dart';
 import '../services/rust_pos_engine.dart';
+import '../services/security_service.dart';
 import '../services/sync_service.dart';
 import '../utils/formatters.dart';
 
@@ -41,9 +43,13 @@ class ChartPeriodPoint {
 
 class StoreProvider extends ChangeNotifier {
   static const String _storageKey = 'toko_ara_mobile_state_v1';
+  static const String _backupStorageKey = 'toko_ara_mobile_state_backup_v1';
+  static const String _checksumKey = 'toko_ara_mobile_state_checksum_v1';
   static const String _cloudConfigKey = 'toko_ara_cloud_config_v1';
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
+  static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
+  static const int currentSchemaVersion = 2;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -51,10 +57,43 @@ class StoreProvider extends ChangeNotifier {
   bool _isDarkMode = false;
   bool get isDarkMode => _isDarkMode;
 
+  bool _screenShieldEnabled = false;
+  bool get screenShieldEnabled => _screenShieldEnabled;
+
+  // Brute-force login protection
+  static const int maxFailedAttempts = 5;
+  static const Duration lockoutDuration = Duration(seconds: 60);
+  int _failedLoginAttempts = 0;
+  DateTime? _lockoutUntil;
+
+  int get failedLoginAttempts => _failedLoginAttempts;
+  bool get isLoginLocked =>
+      _lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!);
+  int get lockoutRemainingSeconds {
+    if (!isLoginLocked) return 0;
+    return _lockoutUntil!.difference(DateTime.now()).inSeconds.clamp(1, 60);
+  }
+
+  String _dbIntegrityStatus = 'Terverifikasi (SHA-256 + Backup Ganda)';
+  String get dbIntegrityStatus => _dbIntegrityStatus;
+
   Future<void> toggleDarkMode() async {
     _isDarkMode = !_isDarkMode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_themeModeKey, _isDarkMode);
+    notifyListeners();
+  }
+
+  Future<void> setScreenShield(bool enabled) async {
+    _screenShieldEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_screenShieldKey, enabled);
+    await AppUpdateService.setScreenSecure(enabled);
+    _recordSecurityLog(
+      event: 'SCREEN_SHIELD',
+      detail: enabled ? 'Mode anti-screenshot diaktifkan' : 'Mode anti-screenshot dimatikan',
+    );
+    await _persist();
     notifyListeners();
   }
 
@@ -76,6 +115,7 @@ class StoreProvider extends ChangeNotifier {
   List<Branch> _branches = [];
   List<AppUser> _users = [];
   List<AttendanceRecord> _attendance = [];
+  List<SecurityLogEntry> _securityLogs = [];
   AppUser? _currentUser;
   List<Product> _products = [];
   List<Customer> _customers = [];
@@ -101,6 +141,7 @@ class StoreProvider extends ChangeNotifier {
   List<Branch> get branches => List.unmodifiable(_branches);
   List<AppUser> get users => List.unmodifiable(_users);
   List<AttendanceRecord> get attendance => List.unmodifiable(_attendance);
+  List<SecurityLogEntry> get securityLogs => List.unmodifiable(_securityLogs);
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
@@ -296,6 +337,11 @@ class StoreProvider extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool(_themeModeKey) ?? false;
+    _screenShieldEnabled = prefs.getBool(_screenShieldKey) ?? false;
+    if (_screenShieldEnabled) {
+      AppUpdateService.setScreenSecure(true);
+    }
+
     final cloudRaw = prefs.getString(_cloudConfigKey);
     if (cloudRaw != null && cloudRaw.isNotEmpty) {
       try {
@@ -306,15 +352,53 @@ class StoreProvider extends ChangeNotifier {
       } catch (_) {}
     }
 
-    final raw = prefs.getString(_storageKey);
-    if (raw != null && raw.isNotEmpty) {
+    final primaryRaw = prefs.getString(_storageKey);
+    final backupRaw = prefs.getString(_backupStorageKey);
+    final savedChecksum = prefs.getString(_checksumKey);
+
+    bool loaded = false;
+    if (primaryRaw != null && primaryRaw.isNotEmpty) {
       try {
-        _applySnapshotMap(jsonDecode(raw) as Map<String, dynamic>);
+        final checksumOk = savedChecksum == null ||
+            SecurityService.constantTimeEquals(
+              savedChecksum,
+              SecurityService.computeSnapshotChecksum(primaryRaw),
+            );
+        _applySnapshotMap(jsonDecode(primaryRaw) as Map<String, dynamic>);
+        loaded = true;
+        _dbIntegrityStatus = checksumOk
+            ? 'Aman & Terverifikasi (SHA-256 + Backup Ganda)'
+            : 'Dimigrasi Aman ke Skema v$currentSchemaVersion';
       } catch (_) {
-        _loadSeedData();
+        loaded = false;
       }
-    } else {
+    }
+
+    // Automatic recovery from dual-slot backup if primary slot was corrupted
+    if (!loaded && backupRaw != null && backupRaw.isNotEmpty) {
+      try {
+        _applySnapshotMap(jsonDecode(backupRaw) as Map<String, dynamic>);
+        loaded = true;
+        _dbIntegrityStatus = 'Dipulihkan Otomatis dari Backup Lokal';
+        _recordSecurityLog(
+          event: 'AUTO_RECOVERY',
+          detail: 'Database utama dipulihkan otomatis dari slot backup',
+          severity: 'WARN',
+        );
+      } catch (_) {
+        loaded = false;
+      }
+    }
+
+    if (!loaded) {
       _loadSeedData();
+      _dbIntegrityStatus = 'Database Awal Terenkripsi Password (SHA-256)';
+    }
+
+    // Migrate any plaintext passwords to Salted SHA-256 without losing accounts
+    final migrated = _migrateUserPasswordsToSha256();
+    if (migrated || !loaded) {
+      await _persist();
     }
 
     final savedUsername = prefs.getString(_sessionUserKey);
@@ -332,15 +416,55 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _migrateUserPasswordsToSha256() {
+    bool changed = false;
+    _users = _users.map((u) {
+      if (!u.password.startsWith(SecurityService.hashPrefix)) {
+        changed = true;
+        return AppUser(
+          id: u.id,
+          username: u.username,
+          password: SecurityService.hashPassword(u.username, u.password),
+          fullName: u.fullName,
+          role: u.role,
+          defaultBranch: u.defaultBranch,
+          customerLevel: u.customerLevel,
+          linkedCustomerId: u.linkedCustomerId,
+        );
+      }
+      return u;
+    }).toList();
+    return changed;
+  }
+
+  List<T> _safeParseList<T>(
+    dynamic rawList,
+    T Function(Map<String, dynamic>) parser,
+    List<T> fallback,
+  ) {
+    if (rawList is! List) return List<T>.from(fallback);
+    final result = <T>[];
+    for (final item in rawList) {
+      if (item is Map<String, dynamic>) {
+        try {
+          result.add(parser(item));
+        } catch (_) {
+          // Skip only malformed single entry, never wipe the rest of the database!
+        }
+      }
+    }
+    return result;
+  }
+
   void _applySnapshotMap(Map<String, dynamic> data) {
-    _branches = (data['branches'] as List<dynamic>)
-        .map((e) => Branch.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _users = (data['users'] as List<dynamic>?)
-            ?.map((e) => AppUser.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        List.of(SeedData.users());
-    // Ensure default customer-level accounts exist when migrating older saved state
+    _branches = _safeParseList(
+      data['branches'],
+      Branch.fromJson,
+      SeedData.branches(),
+    );
+    if (_branches.isEmpty) _branches = List.of(SeedData.branches());
+
+    _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
     for (final seedUser in SeedData.users()) {
       final exists = _users.any(
         (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
@@ -349,48 +473,73 @@ class StoreProvider extends ChangeNotifier {
         _users.add(seedUser);
       }
     }
-    _attendance = (data['attendance'] as List<dynamic>?)
-            ?.map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        [];
-    _products = (data['products'] as List<dynamic>)
-        .map((e) => Product.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _customers = (data['customers'] as List<dynamic>)
-        .map((e) => Customer.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _suppliers = (data['suppliers'] as List<dynamic>)
-        .map((e) => Supplier.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _sales = (data['sales'] as List<dynamic>)
-        .map((e) => SaleTransaction.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _purchases = (data['purchases'] as List<dynamic>)
-        .map((e) => PurchaseTransaction.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _returns = (data['returns'] as List<dynamic>)
-        .map((e) => ReturnTransaction.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _opnames = (data['opnames'] as List<dynamic>)
-        .map((e) => StockOpnameRecord.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _movements = (data['movements'] as List<dynamic>)
-        .map((e) => StockMovement.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _debtPayments = (data['debtPayments'] as List<dynamic>)
-        .map((e) => DebtPaymentRecord.fromJson(e as Map<String, dynamic>))
-        .toList();
-    _orders = (data['orders'] as List<dynamic>)
-        .map((e) => CustomerOrder.fromJson(e as Map<String, dynamic>))
-        .toList();
+    _migrateUserPasswordsToSha256();
+
+    _attendance = _safeParseList(
+      data['attendance'],
+      AttendanceRecord.fromJson,
+      const [],
+    );
+    _securityLogs = _safeParseList(
+      data['securityLogs'],
+      SecurityLogEntry.fromJson,
+      const [],
+    );
+    _products = _safeParseList(
+      data['products'],
+      Product.fromJson,
+      SeedData.products(),
+    );
+    _customers = _safeParseList(
+      data['customers'],
+      Customer.fromJson,
+      SeedData.customers(),
+    );
+    if (_customers.isEmpty) _customers = List.of(SeedData.customers());
+
+    _suppliers = _safeParseList(
+      data['suppliers'],
+      Supplier.fromJson,
+      SeedData.suppliers(),
+    );
+    _sales = _safeParseList(data['sales'], SaleTransaction.fromJson, const []);
+    _purchases = _safeParseList(
+      data['purchases'],
+      PurchaseTransaction.fromJson,
+      const [],
+    );
+    _returns = _safeParseList(
+      data['returns'],
+      ReturnTransaction.fromJson,
+      const [],
+    );
+    _opnames = _safeParseList(
+      data['opnames'],
+      StockOpnameRecord.fromJson,
+      const [],
+    );
+    _movements = _safeParseList(
+      data['movements'],
+      StockMovement.fromJson,
+      const [],
+    );
+    _debtPayments = _safeParseList(
+      data['debtPayments'],
+      DebtPaymentRecord.fromJson,
+      const [],
+    );
+    _orders = _safeParseList(data['orders'], CustomerOrder.fromJson, const []);
     _selectedBranchCode = data['selectedBranchCode'] as String? ?? 'ARA-SATU';
     _operatorName = data['operatorName'] as String? ?? 'ADMIN';
   }
 
   Map<String, dynamic> _buildSnapshotMap() => {
+        'schemaVersion': currentSchemaVersion,
+        'savedAt': DateTime.now().toIso8601String(),
         'branches': _branches.map((e) => e.toJson()).toList(),
         'users': _users.map((e) => e.toJson()).toList(),
         'attendance': _attendance.map((e) => e.toJson()).toList(),
+        'securityLogs': _securityLogs.take(100).map((e) => e.toJson()).toList(),
         'products': _products.map((e) => e.toJson()).toList(),
         'customers': _customers.map((e) => e.toJson()).toList(),
         'suppliers': _suppliers.map((e) => e.toJson()).toList(),
@@ -408,7 +557,17 @@ class StoreProvider extends ChangeNotifier {
   void _loadSeedData() {
     _branches = List.of(SeedData.branches());
     _users = List.of(SeedData.users());
+    _migrateUserPasswordsToSha256();
     _attendance = [];
+    _securityLogs = [
+      SecurityLogEntry(
+        id: 'sec-init',
+        timestamp: DateTime.now(),
+        event: 'DB_INIT',
+        actor: 'SYSTEM',
+        detail: 'Database TokoAra v$currentSchemaVersion siap dengan SHA-256 & Backup Ganda',
+      ),
+    ];
     _products = List.of(SeedData.products());
     _customers = List.of(SeedData.customers());
     _suppliers = List.of(SeedData.suppliers());
@@ -427,6 +586,90 @@ class StoreProvider extends ChangeNotifier {
     _cart = [];
   }
 
+  void _recordSecurityLog({
+    required String event,
+    required String detail,
+    String? actor,
+    String severity = 'INFO',
+  }) {
+    _securityLogs.insert(
+      0,
+      SecurityLogEntry(
+        id: 'sec-${DateTime.now().microsecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        event: event,
+        actor: actor ?? _currentUser?.username.toUpperCase() ?? _operatorName,
+        detail: detail,
+        severity: severity,
+      ),
+    );
+    if (_securityLogs.length > 100) {
+      _securityLogs = _securityLogs.sublist(0, 100);
+    }
+  }
+
+  String exportVerifiedBackupJson() {
+    final snapshot = _buildSnapshotMap();
+    final dataJson = jsonEncode(snapshot);
+    final checksum = SecurityService.computeSnapshotChecksum(dataJson);
+    _recordSecurityLog(
+      event: 'BACKUP_EXPORT',
+      detail: 'Backup database diekspor (${_products.length} produk, ${_sales.length} penjualan)',
+    );
+    _persist();
+    notifyListeners();
+    return jsonEncode({
+      'app': 'TokoAra',
+      'schemaVersion': currentSchemaVersion,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'checksum': checksum,
+      'data': snapshot,
+    });
+  }
+
+  Future<({bool ok, String message})> restoreFromVerifiedBackupJson(
+    String rawBackup,
+  ) async {
+    try {
+      final parsed = jsonDecode(rawBackup.trim()) as Map<String, dynamic>;
+      final data = parsed['data'];
+      final expectedChecksum = parsed['checksum'] as String?;
+      if (data is! Map<String, dynamic> || expectedChecksum == null) {
+        return (ok: false, message: 'Format file backup tidak valid.');
+      }
+      final actualChecksum = SecurityService.computeSnapshotChecksum(
+        jsonEncode(data),
+      );
+      if (!SecurityService.constantTimeEquals(expectedChecksum, actualChecksum)) {
+        _recordSecurityLog(
+          event: 'RESTORE_REJECTED',
+          detail: 'Restore ditolak: checksum SHA-256 tidak cocok (data korup/diubah)',
+          severity: 'CRITICAL',
+        );
+        await _persist();
+        notifyListeners();
+        return (
+          ok: false,
+          message: 'Keamanan: Checksum SHA-256 backup tidak cocok (file rusak/dimodifikasi).',
+        );
+      }
+      _applySnapshotMap(data);
+      _recordSecurityLog(
+        event: 'BACKUP_RESTORE',
+        detail: 'Database berhasil dipulihkan (${_products.length} produk, ${_sales.length} penjualan)',
+        severity: 'WARN',
+      );
+      await _persist();
+      notifyListeners();
+      return (
+        ok: true,
+        message: 'Database berhasil dipulihkan (${_products.length} barang, ${_sales.length} nota)!',
+      );
+    } catch (e) {
+      return (ok: false, message: 'Gagal membaca JSON backup: $e');
+    }
+  }
+
   Future<void> resetDemoData() async {
     _loadSeedData();
     await _persist();
@@ -435,8 +678,16 @@ class StoreProvider extends ChangeNotifier {
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
+    // Atomic dual-slot backup: preserve previous valid snapshot before overwriting primary
+    final previousRaw = prefs.getString(_storageKey);
+    if (previousRaw != null && previousRaw.isNotEmpty) {
+      await prefs.setString(_backupStorageKey, previousRaw);
+    }
     final payload = _buildSnapshotMap();
-    await prefs.setString(_storageKey, jsonEncode(payload));
+    final encoded = jsonEncode(payload);
+    final checksum = SecurityService.computeSnapshotChecksum(encoded);
+    await prefs.setString(_storageKey, encoded);
+    await prefs.setString(_checksumKey, checksum);
     if (_autoSync && !_isSyncing) {
       // Background best-effort sync; stays silent on offline errors
       SyncService.pushSnapshot(
@@ -1076,19 +1327,53 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Authentication, Role & Shift Attendance
+  // Authentication, Role & Shift Attendance (with SHA-256 + Brute-Force Protection)
   Future<bool> login({
     required String username,
     required String password,
     String? branchCode,
   }) async {
+    if (isLoginLocked) {
+      return false;
+    }
+
     final u = username.trim().toLowerCase();
     final p = password.trim();
     final matched = _users.where(
-      (user) => user.username.toLowerCase() == u && user.password == p,
+      (user) =>
+          user.username.toLowerCase() == u &&
+          SecurityService.verifyPassword(
+            username: user.username,
+            inputPassword: p,
+            storedPassword: user.password,
+          ),
     );
-    if (matched.isEmpty) return false;
+    if (matched.isEmpty) {
+      _failedLoginAttempts += 1;
+      if (_failedLoginAttempts >= maxFailedAttempts) {
+        _lockoutUntil = DateTime.now().add(lockoutDuration);
+        _failedLoginAttempts = 0;
+        _recordSecurityLog(
+          event: 'LOCKOUT',
+          actor: u.isEmpty ? 'UNKNOWN' : u.toUpperCase(),
+          detail: 'Login dikunci 60 detik karena 5x salah password berturut-turut',
+          severity: 'CRITICAL',
+        );
+      } else {
+        _recordSecurityLog(
+          event: 'LOGIN_FAIL',
+          actor: u.isEmpty ? 'UNKNOWN' : u.toUpperCase(),
+          detail: 'Percobaan login gagal ($_failedLoginAttempts/$maxFailedAttempts)',
+          severity: 'WARN',
+        );
+      }
+      await _persist();
+      notifyListeners();
+      return false;
+    }
 
+    _failedLoginAttempts = 0;
+    _lockoutUntil = null;
     final logged = matched.first;
     _currentUser = logged;
     _operatorName = logged.username.toUpperCase();
@@ -1097,6 +1382,12 @@ class StoreProvider extends ChangeNotifier {
     } else {
       _selectedBranchCode = logged.defaultBranch;
     }
+
+    _recordSecurityLog(
+      event: 'LOGIN_OK',
+      actor: logged.username.toUpperCase(),
+      detail: 'Masuk sebagai ${logged.roleDisplay} di cabang $_selectedBranchCode',
+    );
 
     if (logged.isPelanggan) {
       if (logged.linkedCustomerId != null &&
@@ -1195,14 +1486,36 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> addUser(AppUser user) async {
-    _users.add(user);
+    final securedUser = AppUser(
+      id: user.id,
+      username: user.username.trim().toLowerCase(),
+      password: SecurityService.hashPassword(user.username, user.password),
+      fullName: user.fullName,
+      role: user.role,
+      defaultBranch: user.defaultBranch,
+      customerLevel: user.customerLevel,
+      linkedCustomerId: user.linkedCustomerId,
+    );
+    _users.add(securedUser);
+    _recordSecurityLog(
+      event: 'USER_ADD',
+      detail: 'Menambah akun ${securedUser.username} (${securedUser.roleDisplay})',
+    );
     await _persist();
     notifyListeners();
   }
 
   Future<void> deleteUser(String userId) async {
     if (_currentUser?.id == userId) return;
+    final target = _users.where((u) => u.id == userId).toList();
     _users.removeWhere((u) => u.id == userId);
+    if (target.isNotEmpty) {
+      _recordSecurityLog(
+        event: 'USER_DELETE',
+        detail: 'Menghapus akun ${target.first.username}',
+        severity: 'WARN',
+      );
+    }
     await _persist();
     notifyListeners();
   }

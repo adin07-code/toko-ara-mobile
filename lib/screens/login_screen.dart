@@ -87,6 +87,15 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final store = context.read<StoreProvider>();
+    if (store.isLoginLocked) {
+      setState(() {
+        _submitting = false;
+        _errorText =
+            'Login dikunci sementara (${store.lockoutRemainingSeconds} detik) karena terlalu banyak percobaan gagal.';
+      });
+      return;
+    }
+
     final ok = await store.login(
       username: user,
       password: pass,
@@ -97,8 +106,15 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _submitting = false;
       if (!ok) {
-        _errorText =
-            'Username atau password tidak cocok. Ketuk pilihan peran di atas untuk akun demo.';
+        if (store.isLoginLocked) {
+          _errorText =
+              'Keamanan: Login dikunci ${store.lockoutRemainingSeconds} detik setelah 5x salah password.';
+        } else {
+          final sisa =
+              StoreProvider.maxFailedAttempts - store.failedLoginAttempts;
+          _errorText =
+              'Username atau password salah (sisa percobaan: $sisa kali).';
+        }
       }
     });
   }

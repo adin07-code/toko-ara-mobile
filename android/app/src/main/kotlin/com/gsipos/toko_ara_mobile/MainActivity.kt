@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,6 +14,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -20,11 +22,34 @@ class MainActivity : FlutterActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private fun isTrustedUpdateUrl(rawUrl: String): Boolean {
+        return try {
+            val uri = URL(rawUrl)
+            val host = uri.host.lowercase()
+            uri.protocol.equals("https", ignoreCase = true) &&
+                (host == "adinnugraha.site" || host.endsWith(".adinnugraha.site"))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "setScreenSecure" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    mainHandler.post {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                        result.success(true)
+                    }
+                }
+
                 "getAppVersion" -> {
                     try {
                         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -52,15 +77,16 @@ class MainActivity : FlutterActivity() {
 
                 "downloadAndInstallApk" -> {
                     val apkUrl = call.argument<String>("url")
-                    if (apkUrl.isNullOrBlank()) {
-                        result.error("INVALID_URL", "URL APK kosong", null)
+                    val expectedSha256 = call.argument<String>("sha256")?.trim()?.lowercase()
+                    if (apkUrl.isNullOrBlank() || !isTrustedUpdateUrl(apkUrl)) {
+                        result.error("UNTRUSTED_URL", "Sumber update ditolak: wajib HTTPS resmi adinnugraha.site", null)
                         return@setMethodCallHandler
                     }
                     executor.execute {
+                        val updatesDir = File(cacheDir, "updates")
+                        val apkFile = File(updatesDir, "tokoara-update.apk")
                         try {
-                            val updatesDir = File(cacheDir, "updates")
                             if (!updatesDir.exists()) updatesDir.mkdirs()
-                            val apkFile = File(updatesDir, "tokoara-update.apk")
                             if (apkFile.exists()) apkFile.delete()
 
                             val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
@@ -77,6 +103,7 @@ class MainActivity : FlutterActivity() {
                             val totalBytes = conn.contentLengthLong
                             var downloaded = 0L
                             var lastPercent = -1
+                            val digest = MessageDigest.getInstance("SHA-256")
 
                             conn.inputStream.use { input ->
                                 FileOutputStream(apkFile).use { output ->
@@ -85,6 +112,7 @@ class MainActivity : FlutterActivity() {
                                         val read = input.read(buffer)
                                         if (read == -1) break
                                         output.write(buffer, 0, read)
+                                        digest.update(buffer, 0, read)
                                         downloaded += read
                                         if (totalBytes > 0) {
                                             val pct = ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
@@ -101,6 +129,15 @@ class MainActivity : FlutterActivity() {
                             }
                             conn.disconnect()
 
+                            // Verifikasi integritas SHA-256 file APK sebelum instalasi
+                            if (!expectedSha256.isNullOrBlank()) {
+                                val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                                if (actualSha256 != expectedSha256) {
+                                    apkFile.delete()
+                                    throw SecurityException("Verifikasi keamanan SHA-256 APK gagal! File dibatalkan.")
+                                }
+                            }
+
                             val uri = FileProvider.getUriForFile(
                                 this,
                                 "$packageName.fileprovider",
@@ -116,6 +153,7 @@ class MainActivity : FlutterActivity() {
                                 result.success(true)
                             }
                         } catch (e: Exception) {
+                            if (apkFile.exists()) apkFile.delete()
                             mainHandler.post {
                                 result.error("UPDATE_FAILED", e.message ?: "Gagal mengunduh update", null)
                             }

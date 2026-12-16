@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/app_user.dart';
@@ -623,11 +624,214 @@ class _MasterDataTab extends StatelessWidget {
     );
   }
 
+  Future<void> _showRestoreDialog(BuildContext context) async {
+    final ctrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pulihkan Database dari Backup'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Tempel teks Backup JSON terverifikasi SHA-256 yang pernah Anda simpan:',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                hintText: '{"app":"TokoAra","checksum":"...","data":{...}}',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final res = await store.restoreFromVerifiedBackupJson(ctrl.text);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.message),
+                  backgroundColor:
+                      res.ok ? AppTheme.posGreen : AppTheme.primaryRed,
+                ),
+              );
+            },
+            child: const Text('Verifikasi & Pulihkan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmResetDemo(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset ke Data Demo?'),
+        content: const Text(
+          'Tindakan ini akan mengganti data transaksi saat ini dengan data demo awal. Pastikan Anda sudah Backup terlebih dahulu.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await store.resetDemoData();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Data demo berhasil dikembalikan ke awal')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        // Keamanan & Backup Database Anti-Hilang Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.verified_user_rounded, color: AppTheme.primaryRed),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Keamanan & Backup Database',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  store.dbIntegrityStatus,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.posGreen,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Database tetap aman saat update APK (Backup Ganda + Migrasi Skema v${StoreProvider.currentSchemaVersion} + Password SHA-256).',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                ),
+                const Divider(height: 18),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Mode Anti-Screenshot (Layar Aman)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Mencegah tangkapan & rekam layar di HP Android',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  value: store.screenShieldEnabled,
+                  onChanged: (v) => store.setScreenShield(v),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.backup_rounded, size: 17),
+                        label: const Text('Salin Backup'),
+                        onPressed: () {
+                          final jsonStr = store.exportVerifiedBackupJson();
+                          Clipboard.setData(ClipboardData(text: jsonStr));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Backup JSON (SHA-256) disalin! Simpan di catatan/WA aman.',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.restore_rounded, size: 17),
+                        label: const Text('Pulihkan'),
+                        onPressed: () => _showRestoreDialog(context),
+                      ),
+                    ),
+                  ],
+                ),
+                if (store.securityLogs.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Log Keamanan Terbaru',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  ...store.securityLogs.take(4).map(
+                        (log) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            children: [
+                              Icon(
+                                log.severity == 'CRITICAL'
+                                    ? Icons.gpp_bad_rounded
+                                    : log.severity == 'WARN'
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.shield_outlined,
+                                size: 15,
+                                color: log.severity == 'CRITICAL'
+                                    ? AppTheme.primaryRed
+                                    : log.severity == 'WARN'
+                                        ? Colors.orange.shade700
+                                        : AppTheme.posGreen,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '[${log.event}] ${log.actor}: ${log.detail}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             const Expanded(
@@ -765,14 +969,7 @@ class _MasterDataTab extends StatelessWidget {
           ),
           icon: const Icon(Icons.restart_alt),
           label: const Text('Reset Data Demo ke Awal'),
-          onPressed: () async {
-            await store.resetDemoData();
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Data demo berhasil dikembalikan ke awal')),
-              );
-            }
-          },
+          onPressed: () => _confirmResetDemo(context),
         ),
       ],
     );

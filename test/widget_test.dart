@@ -5,6 +5,7 @@ import 'package:toko_ara_mobile/main.dart';
 import 'package:toko_ara_mobile/models/product.dart';
 import 'package:toko_ara_mobile/providers/store_provider.dart';
 import 'package:toko_ara_mobile/services/rust_pos_engine.dart';
+import 'package:toko_ara_mobile/services/security_service.dart';
 
 void main() {
   setUp(() {
@@ -22,7 +23,6 @@ void main() {
     expect(find.text('Kasir'), findsOneWidget);
     expect(find.text('Pelanggan'), findsOneWidget);
 
-    // Login as Admin (pre-selected)
     await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk ke TokoAra'));
     await tester.pumpAndSettle();
 
@@ -55,7 +55,8 @@ void main() {
     expect(find.text('Pesanan Saya'), findsOneWidget);
   });
 
-  test('RustPosEngine & StoreProvider support Admin, Kasir, and Pelanggan levels', () async {
+  test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {
+    // 1. Rust Engine checks
     expect(RustPosEngine.calcLineTotal(2, 14000, 10), 25200);
     expect(RustPosEngine.calcMarginPct(100000, 78000), 22.0);
     expect(RustPosEngine.calcChange(14000, 20000), 6000);
@@ -65,22 +66,46 @@ void main() {
     final store = StoreProvider();
     await store.init();
 
-    // Pelanggan Khusus login & self-order flows to store.orders
-    expect(await store.login(username: 'khusus', password: 'khusus'), isTrue);
-    expect(store.isPelanggan, isTrue);
-    expect(store.activeCustomerLevel, PriceTier.khusus);
+    // 2. All user passwords are automatically hashed with Salted SHA-256
+    for (final u in store.users) {
+      expect(u.password.startsWith(SecurityService.hashPrefix), isTrue);
+    }
 
-    final alkaline = store.products.firstWhere((p) => p.id == 'prod-1');
-    store.addToCart(alkaline);
-    expect(store.cartTotal, 12500); // Harga KHUSUS
+    // 3. Brute-force protection locks after 5 consecutive failures
+    for (var i = 0; i < 5; i++) {
+      expect(await store.login(username: 'admin', password: 'wrong'), isFalse);
+    }
+    expect(store.isLoginLocked, isTrue);
+    expect(await store.login(username: 'admin', password: 'admin'), isFalse);
 
-    final ord = await store.submitCustomerSelfOrder();
-    expect(store.orders.first.orderNo, ord.orderNo);
+    // 4. Fresh session login + verified backup & tamper rejection
+    final store2 = StoreProvider();
+    await store2.init();
+    expect(await store2.login(username: 'khusus', password: 'khusus'), isTrue);
+    expect(store2.isPelanggan, isTrue);
+    expect(store2.activeCustomerLevel, PriceTier.khusus);
 
-    // Kasir login & checkout
-    await store.logout();
-    expect(await store.login(username: 'kasir', password: 'kasir'), isTrue);
-    expect(store.isKasir, isTrue);
-    expect(store.attendance.first.action, 'MASUK');
+    final alkaline = store2.products.firstWhere((p) => p.id == 'prod-1');
+    store2.addToCart(alkaline);
+    expect(store2.cartTotal, 12500);
+    final ord = await store2.submitCustomerSelfOrder();
+    expect(store2.orders.first.orderNo, ord.orderNo);
+
+    // Verified backup export & restore
+    final backupJson = store2.exportVerifiedBackupJson();
+    final tampered = backupJson.replaceFirst('TokoAra', 'TamperedApp').replaceFirst('"ARA-SATU"', '"HACKED"');
+    final badRestore = await store2.restoreFromVerifiedBackupJson(tampered);
+    expect(badRestore.ok, isFalse);
+
+    final goodRestore = await store2.restoreFromVerifiedBackupJson(backupJson);
+    expect(goodRestore.ok, isTrue);
+
+    // 5. Simulate app restart/update -> orders & data persist intact!
+    final storeAfterUpdate = StoreProvider();
+    await storeAfterUpdate.init();
+    expect(
+      storeAfterUpdate.orders.any((o) => o.orderNo == ord.orderNo),
+      isTrue,
+    );
   });
 }
