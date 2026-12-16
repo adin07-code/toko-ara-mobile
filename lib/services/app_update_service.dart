@@ -42,16 +42,16 @@ class AppUpdateService {
 
   static Future<({String versionName, int versionCode})> getLocalVersion() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return (versionName: '1.3.2', versionCode: 7);
+      return (versionName: '1.4.0', versionCode: 8);
     }
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
       return (
-        versionName: res?['versionName'] as String? ?? '1.3.2',
-        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 7,
+        versionName: res?['versionName'] as String? ?? '1.4.0',
+        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 8,
       );
     } catch (_) {
-      return (versionName: '1.3.2', versionCode: 7);
+      return (versionName: '1.4.0', versionCode: 8);
     }
   }
 
@@ -76,7 +76,7 @@ class AppUpdateService {
         apkUrl: data['apkUrl'] as String? ?? '',
         apkSha256: data['apkSha256'] as String? ?? '',
         changelog: data['changelog'] as String? ??
-            'Pembaruan keamanan & fitur TokoAra.',
+            'Pembaruan keamanan & fitur GSI.',
       );
     } catch (_) {
       return null;

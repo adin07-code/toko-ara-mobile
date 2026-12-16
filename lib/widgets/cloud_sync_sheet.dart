@@ -245,7 +245,7 @@ class _CloudSyncSheetState extends State<CloudSyncSheet> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'TokoAra sudah versi terbaru (v${info.currentVersionName})',
+                        'GSI sudah versi terbaru (v${info.currentVersionName})',
                       ),
                     ),
                   );

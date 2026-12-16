@@ -65,7 +65,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Update TokoAra Tersedia',
+                  'Update GSI Tersedia',
                   style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
                 ),
                 Text(

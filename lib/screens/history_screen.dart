@@ -652,7 +652,7 @@ class _MasterDataTab extends StatelessWidget {
               controller: ctrl,
               maxLines: 5,
               decoration: const InputDecoration(
-                hintText: '{"app":"TokoAra","checksum":"...","data":{...}}',
+                hintText: '{"app":"GSI","checksum":"...","data":{...}}',
               ),
             ),
           ],

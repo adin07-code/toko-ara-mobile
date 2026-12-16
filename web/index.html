@@ -6,22 +6,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="TokoAra — Aplikasi Kasir, Belanja Pelanggan Berlevel, dan Manajemen Toko Griya Sarana Informatika (Auto-Update PWA).">
+  <meta name="description" content="GSI — Aplikasi Kasir, Belanja Pelanggan Berlevel, dan Manajemen Toko Griya Sarana Informatika (Auto-Update PWA).">
   <meta name="theme-color" content="#DC2626">
 
   <!-- PWA & Mobile App Meta -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="TokoAra">
+  <meta name="apple-mobile-web-app-title" content="GSI">
   <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
   <link rel="apple-touch-icon" sizes="512x512" href="icons/Icon-512.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png?v=4"/>
 
-  <title>TokoAra — Aplikasi Kasir &amp; Toko</title>
-  <link rel="manifest" href="manifest.json?v=4">
+  <title>GSI — Aplikasi Kasir &amp; Toko</title>
+  <link rel="manifest" href="manifest.json?v=5">
 
   <style>
     html, body {
@@ -187,16 +187,16 @@
 </head>
 <body>
   <div id="tokoara-splash">
-    <img src="icons/Icon-192.png" alt="Logo TokoAra">
-    <h1>TokoAra</h1>
+    <img src="icons/Icon-192.png" alt="Logo GSI">
+    <h1>GSI</h1>
     <p>Memuat aplikasi versi terbaru...</p>
   </div>
 
   <!-- 1-Click Install PWA Bar -->
-  <div id="pwa-install-bar" role="dialog" aria-label="Instal Aplikasi TokoAra">
-    <img src="icons/Icon-192.png" alt="TokoAra" style="width:38px;height:38px;border-radius:50%;background:#fff;padding:2px;flex-shrink:0;">
+  <div id="pwa-install-bar" role="dialog" aria-label="Instal Aplikasi GSI">
+    <img src="icons/Icon-192.png" alt="GSI" style="width:38px;height:38px;border-radius:50%;background:#fff;padding:2px;flex-shrink:0;">
     <div style="flex:1;min-width:0;">
-      <div style="font-weight:800;font-size:13px;line-height:1.25;">Instal Aplikasi TokoAra</div>
+      <div style="font-weight:800;font-size:13px;line-height:1.25;">Instal Aplikasi GSI</div>
       <div id="pwa-install-subtitle" style="font-size:11px;color:#d4d4d8;line-height:1.3;margin-top:2px;">Tanpa peringatan APK &amp; update otomatis</div>
     </div>
     <button class="install-btn" id="pwa-install-btn" type="button">Instal</button>
@@ -206,14 +206,14 @@
   <!-- Fallback Guide Modal -->
   <div id="pwa-guide-modal" role="dialog" aria-modal="true" aria-labelledby="pwa-guide-title">
     <div id="pwa-guide-card">
-      <h2 id="pwa-guide-title">Instal TokoAra di Layar Utama</h2>
+      <h2 id="pwa-guide-title">Instal GSI di Layar Utama</h2>
       <p>Tanpa mengunduh file APK, tanpa peringatan keamanan browser, dan selalu update otomatis:</p>
       <ol id="pwa-guide-steps"></ol>
       <button id="pwa-guide-close" type="button">Mengerti</button>
     </div>
   </div>
 
-  <div id="pwa-toast">TokoAra berhasil dipasang di layar HP!</div>
+  <div id="pwa-toast">GSI berhasil dipasang di layar HP!</div>
 
   <script>
     // 1. Auto-Update PWA Checker: selalu cek build terbaru di server saat dibuka / kembali aktif
@@ -316,7 +316,7 @@
           guideSteps.innerHTML =
             '<li>Ketuk menu titik tiga <b>⋮</b> di pojok kanan atas Chrome.</li>' +
             '<li>Pilih <b>Instal aplikasi</b> atau <b>Tambahkan ke layar utama</b>.</li>' +
-            '<li>Ketuk <b>Instal</b> — ikon TokoAra langsung muncul di layar HP.</li>';
+            '<li>Ketuk <b>Instal</b> — ikon GSI langsung muncul di layar HP.</li>';
         }
         guideModal.style.display = 'flex';
       }
@@ -376,7 +376,7 @@
         deferredPrompt = null;
         if (bar) bar.style.display = 'none';
         if (guideModal) guideModal.style.display = 'none';
-        showToast('TokoAra berhasil dipasang di layar HP!');
+        showToast('GSI berhasil dipasang di layar HP!');
       });
     })();
   </script>

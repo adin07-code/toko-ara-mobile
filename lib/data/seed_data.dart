@@ -36,7 +36,7 @@ class SeedData {
           id: 'usr-admin',
           username: 'admin',
           password: 'admin',
-          fullName: 'ADMIN TOKOARA',
+          fullName: 'ADMIN GSI',
           role: UserRole.admin,
           defaultBranch: 'ARA-SATU',
         ),
@@ -44,7 +44,7 @@ class SeedData {
           id: 'usr-kasir',
           username: 'kasir',
           password: 'kasir',
-          fullName: 'KASIR TOKOARA',
+          fullName: 'KASIR GSI',
           role: UserRole.kasir,
           defaultBranch: 'ARA-SATU',
         ),
@@ -112,13 +112,13 @@ class SeedData {
   static List<Branch> branches() => const [
         Branch(
           code: 'ARA-SATU',
-          name: 'TOKO ARA 1',
+          name: 'GSI 1',
           address: 'Jl. RE Martadinata No. 9 - Tasikmalaya',
           phone: '0813-9565-5550',
         ),
         Branch(
           code: 'ARA-DUA',
-          name: 'TOKO ARA 2',
+          name: 'GSI 2',
           address: 'Jl. HZ Mustofa No. 45 - Tasikmalaya',
           phone: '0813-9565-5551',
         ),

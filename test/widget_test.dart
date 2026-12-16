@@ -13,13 +13,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('TokoAra Login supports Admin, Kasir, and Pelanggan Berlevel', (
+  testWidgets('GSI Login supports Admin, Kasir, and Pelanggan Berlevel', (
     tester,
   ) async {
     await tester.pumpWidget(const TokoAraApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('TokoAra'), findsOneWidget);
+    expect(find.text('GSI'), findsOneWidget);
     expect(find.text('Masuk Sebagai'), findsNothing);
     expect(find.widgetWithText(ElevatedButton, 'Masuk'), findsOneWidget);
     expect(find.byKey(const Key('login_register_button')), findsOneWidget);
@@ -82,7 +82,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Sidebar visible on laptop instead of stretched bottom bar
-    expect(find.text('TokoAra • Multi-Device'), findsOneWidget);
+    expect(find.text('GSI • Multi-Device'), findsOneWidget);
     // KPI cards must be compact (all 6 titles visible, not stretched off screen)
     expect(find.text('Pembelian Hari Ini'), findsOneWidget);
     expect(find.text('Total Aset Stok'), findsOneWidget);
@@ -181,7 +181,7 @@ void main() {
 
     // Verified backup export & restore
     final backupJson = store2.exportVerifiedBackupJson();
-    final tampered = backupJson.replaceFirst('TokoAra', 'TamperedApp').replaceFirst('"ARA-SATU"', '"HACKED"');
+    final tampered = backupJson.replaceFirst('"GSI"', '"TamperedApp"').replaceFirst('"ARA-SATU"', '"HACKED"');
     final badRestore = await store2.restoreFromVerifiedBackupJson(tampered);
     expect(badRestore.ok, isFalse);
 

@@ -176,7 +176,7 @@ class _HomeShellState extends State<HomeShell> {
               const CircularProgressIndicator(color: AppTheme.primaryRed),
               const SizedBox(height: 12),
               const Text(
-                'Memuat Toko Ara POS (Flutter + Rust)...',
+                'Memuat GSI POS (Flutter + Rust)...',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ],
@@ -491,7 +491,7 @@ class _HomeShellState extends State<HomeShell> {
                         Padding(
                           padding: const EdgeInsets.all(14),
                           child: Text(
-                            'TokoAra • Multi-Device',
+                            'GSI • Multi-Device',
                             style: TextStyle(
                               fontSize: 11,
                               color: Colors.grey.shade500,

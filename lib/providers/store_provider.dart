@@ -563,7 +563,7 @@ class StoreProvider extends ChangeNotifier {
         timestamp: DateTime.now(),
         event: 'DB_INIT',
         actor: 'SYSTEM',
-        detail: 'Database TokoAra v$currentSchemaVersion siap dengan SHA-256 & Backup Ganda',
+        detail: 'Database GSI v$currentSchemaVersion siap dengan SHA-256 & Backup Ganda',
       ),
     ];
     _products = List.of(SeedData.products());
@@ -617,7 +617,7 @@ class StoreProvider extends ChangeNotifier {
     _persist();
     notifyListeners();
     return jsonEncode({
-      'app': 'TokoAra',
+      'app': 'GSI',
       'schemaVersion': currentSchemaVersion,
       'exportedAt': DateTime.now().toIso8601String(),
       'checksum': checksum,
@@ -1577,7 +1577,7 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
     return (
       ok: true,
-      message: 'Registrasi berhasil! Selamat datang di TokoAra, $cleanName.',
+      message: 'Registrasi berhasil! Selamat datang di GSI, $cleanName.',
     );
   }
 
@@ -1616,13 +1616,13 @@ class StoreProvider extends ChangeNotifier {
     _recordSecurityLog(
       event: 'MEMBER_JOIN',
       actor: updated.username.toUpperCase(),
-      detail: 'Aktivasi Member TokoAra ($memberNo)',
+      detail: 'Aktivasi Member GSI ($memberNo)',
     );
     await _persist();
     notifyListeners();
     return (
       ok: true,
-      message: 'Selamat! Anda resmi menjadi Member TokoAra ($memberNo).',
+      message: 'Selamat! Anda resmi menjadi Member GSI ($memberNo).',
     );
   }
 

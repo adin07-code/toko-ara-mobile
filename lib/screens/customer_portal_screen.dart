@@ -61,7 +61,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Keluar dari Akun?'),
         content: Text(
-          'Apakah Anda yakin ingin keluar dari akun ${store.currentUser?.fullName ?? 'TokoAra'}? Data pesanan dan keranjang Anda tetap aman.',
+          'Apakah Anda yakin ingin keluar dari akun ${store.currentUser?.fullName ?? 'GSI'}? Data pesanan dan keranjang Anda tetap aman.',
         ),
         actions: [
           TextButton(
@@ -131,7 +131,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'Daftar Jadi Member TokoAra',
+                  'Daftar Jadi Member GSI',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 4),
@@ -265,7 +265,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Isi data toko/usaha Anda untuk mendaftar sebagai Reseller TokoAra dan menikmati harga khusus grosir.',
+                  'Isi data toko/usaha Anda untuk mendaftar sebagai Reseller GSI dan menikmati harga khusus grosir.',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
@@ -615,7 +615,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 15),
                     ),
                     icon: const Icon(Icons.send_rounded),
-                    label: const Text('Kirim Pesanan ke TokoAra'),
+                    label: const Text('Kirim Pesanan ke GSI'),
                     onPressed: () async {
                       HapticFeedback.heavyImpact();
                       final order = await st.submitCustomerSelfOrder();
@@ -626,7 +626,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Pesanan ${order.orderNo} terkirim ke kasir TokoAra!',
+                            'Pesanan ${order.orderNo} terkirim ke kasir GSI!',
                           ),
                         ),
                       );
@@ -690,7 +690,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           builder: (ctx) => AlertDialog(
             title: const Text('Keluar Aplikasi?'),
             content: const Text(
-              'Apakah Anda yakin ingin keluar dari aplikasi TokoAra?',
+              'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
             ),
             actions: [
               TextButton(
@@ -739,7 +739,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'TokoAra',
+                      'GSI',
                       style: TextStyle(fontWeight: FontWeight.w900),
                     ),
                     Text(
@@ -1241,7 +1241,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Belum ada pesanan.\nPilih barang di tab Belanja lalu kirim pesanan ke TokoAra.',
+            'Belum ada pesanan.\nPilih barang di tab Belanja lalu kirim pesanan ke GSI.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey),
           ),
@@ -1389,8 +1389,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                       children: [
                         Text(
                           user.isMember
-                              ? 'KARTU MEMBER TOKOARA'
-                              : 'AKUN PEMBELI TOKOARA',
+                              ? 'KARTU MEMBER GSI'
+                              : 'AKUN PEMBELI GSI',
                           style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 10.5,
@@ -1399,7 +1399,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                           ),
                         ),
                         Text(
-                          user.memberNo ?? 'TOKO ARA 1 • Tasikmalaya',
+                          user.memberNo ?? 'GSI 1 • Tasikmalaya',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
@@ -1496,7 +1496,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Daftar Jadi Member TokoAra',
+                              'Daftar Jadi Member GSI',
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 15,
@@ -1549,7 +1549,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Mitra Reseller TokoAra Aktif',
+                            'Mitra Reseller GSI Aktif',
                             style: TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 14.5,

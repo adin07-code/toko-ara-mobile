@@ -123,7 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Buat akun pembeli untuk belanja di TokoAra. Anda bisa mendaftar jadi Member & mengajukan Reseller di dalam akun.',
+                    'Buat akun pembeli untuk belanja di GSI. Anda bisa mendaftar jadi Member & mengajukan Reseller di dalam akun.',
                     style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                   ),
                   const SizedBox(height: 16),
@@ -319,7 +319,7 @@ class _LoginScreenState extends State<LoginScreen> {
           builder: (ctx) => AlertDialog(
             title: const Text('Keluar Aplikasi?'),
             content: const Text(
-              'Apakah Anda yakin ingin keluar dari aplikasi TokoAra?',
+              'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
             ),
             actions: [
               TextButton(
@@ -393,7 +393,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 14),
                     const Text(
-                      'TokoAra',
+                      'GSI',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 28,
@@ -587,7 +587,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 24),
                 child: Text(
-                  'TokoAra • Jl. RE Martadinata No. 9, Tasikmalaya',
+                  'GSI • Jl. RE Martadinata No. 9, Tasikmalaya',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
               ),

@@ -86,7 +86,7 @@ class AppUser {
     if (!isPelanggan) return role.label;
     if (customerLevel == PriceTier.khusus) return 'MEMBER VIP KHUSUS';
     if (customerLevel == PriceTier.reseler) return 'RESELLER AKTIF';
-    if (isMember) return 'MEMBER TOKOARA';
+    if (isMember) return 'MEMBER GSI';
     return 'PEMBELI';
   }
 
