@@ -1,11 +1,12 @@
 {
-    "name": "Toko Ara POS - Griya Sarana Informatika",
-    "short_name": "Toko Ara POS",
-    "start_url": ".",
+    "name": "TokoAra — Griya Sarana Informatika",
+    "short_name": "TokoAra",
+    "start_url": "/toko-ara/",
+    "scope": "/toko-ara/",
     "display": "standalone",
     "background_color": "#DC2626",
     "theme_color": "#DC2626",
-    "description": "A new Flutter project.",
+    "description": "Aplikasi Kasir, Inventori, dan Belanja Pelanggan Berlevel TokoAra (Auto-Update PWA).",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
