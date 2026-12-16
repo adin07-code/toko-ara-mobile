@@ -44,6 +44,7 @@ class AppUser {
   final String? linkedCustomerId;
   final bool isMember;
   final String? memberNo;
+  final String email;
   final String phone;
   final String address;
   final ResellerStatus resellerStatus;
@@ -65,6 +66,7 @@ class AppUser {
     this.linkedCustomerId,
     this.isMember = false,
     this.memberNo,
+    this.email = '',
     this.phone = '',
     this.address = '',
     this.resellerStatus = ResellerStatus.none,
@@ -101,6 +103,7 @@ class AppUser {
     String? linkedCustomerId,
     bool? isMember,
     String? memberNo,
+    String? email,
     String? phone,
     String? address,
     ResellerStatus? resellerStatus,
@@ -122,6 +125,7 @@ class AppUser {
       linkedCustomerId: linkedCustomerId ?? this.linkedCustomerId,
       isMember: isMember ?? this.isMember,
       memberNo: memberNo ?? this.memberNo,
+      email: email ?? this.email,
       phone: phone ?? this.phone,
       address: address ?? this.address,
       resellerStatus: resellerStatus ?? this.resellerStatus,
@@ -145,6 +149,7 @@ class AppUser {
         'linkedCustomerId': linkedCustomerId,
         'isMember': isMember,
         'memberNo': memberNo,
+        'email': email,
         'phone': phone,
         'address': address,
         'resellerStatus': resellerStatus.name,
@@ -173,6 +178,7 @@ class AppUser {
       linkedCustomerId: json['linkedCustomerId'] as String?,
       isMember: json['isMember'] as bool? ?? defaultMember,
       memberNo: json['memberNo'] as String?,
+      email: json['email'] as String? ?? '',
       phone: json['phone'] as String? ?? '',
       address: json['address'] as String? ?? '',
       resellerStatus: json['resellerStatus'] != null

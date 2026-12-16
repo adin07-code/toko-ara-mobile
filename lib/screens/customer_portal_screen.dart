@@ -118,6 +118,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   ) async {
     HapticFeedback.selectionClick();
     final customer = store.activeCustomer;
+    final emailCtrl = TextEditingController(text: user.email);
     final phoneCtrl = TextEditingController(
       text: user.phone.isNotEmpty
           ? user.phone
@@ -171,6 +172,19 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  key: const Key('member_email_field'),
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icon(
+                      Icons.email_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
                   key: const Key('member_phone_field'),
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
@@ -216,6 +230,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   ),
                   onPressed: () async {
                     final res = await store.activateMembership(
+                      email: emailCtrl.text,
                       phone: phoneCtrl.text,
                       address: addressCtrl.text,
                     );
@@ -235,6 +250,78 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openEditEmailDialog(
+    BuildContext context,
+    StoreProvider store,
+    AppUser user,
+  ) async {
+    final emailCtrl = TextEditingController(text: user.email);
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(user.email.isEmpty ? 'Tambah Email' : 'Ubah Email'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('edit_email_field'),
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(
+                    Icons.email_outlined,
+                    color: AppTheme.primaryRed,
+                  ),
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  err!,
+                  style: const TextStyle(
+                    color: AppTheme.primaryRed,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('save_email_button'),
+              onPressed: () async {
+                final res = await store.updateCurrentUserEmail(emailCtrl.text);
+                if (!ctx.mounted) return;
+                if (res.ok) {
+                  Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(res.message)),
+                    );
+                  }
+                } else {
+                  setDialogState(() => err = res.message);
+                }
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
         ),
       ),
     );
@@ -709,6 +796,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
 
     return Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           flexibleSpace: Container(
             decoration: BoxDecoration(
               gradient: isDark
@@ -1703,6 +1791,32 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 title: const Text('Username Akun'),
                 subtitle: Text(user.username),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('profile_email_tile'),
+                leading: const Icon(
+                  Icons.email_outlined,
+                  color: AppTheme.primaryRed,
+                ),
+                title: const Text('Email'),
+                subtitle: Text(
+                  user.email.isNotEmpty
+                      ? user.email
+                      : 'Belum diisi (ketuk untuk menambah)',
+                  style: user.email.isEmpty
+                      ? TextStyle(
+                          color: Colors.grey.shade500,
+                          fontStyle: FontStyle.italic,
+                        )
+                      : null,
+                ),
+                trailing: const Icon(
+                  Icons.edit_outlined,
+                  size: 19,
+                  color: AppTheme.primaryRed,
+                ),
+                onTap: () => _openEditEmailDialog(context, store, user),
               ),
               const Divider(height: 1),
               ListTile(

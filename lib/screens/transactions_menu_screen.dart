@@ -1215,7 +1215,10 @@ class TransactionsMenuScreen extends StatelessWidget {
                                         ),
                                       ),
                                       Text(
-                                        'Usaha: ${u.businessType.isEmpty ? "-" : u.businessType}\nAlamat: ${u.storeAddress.isEmpty ? u.address : u.storeAddress}\nNo. HP: ${u.storePhone.isEmpty ? u.phone : u.storePhone}',
+                                        'Usaha: ${u.businessType.isEmpty ? "-" : u.businessType}\n'
+                                        '${u.email.isNotEmpty ? "Email: ${u.email}\n" : ""}'
+                                        'Alamat: ${u.storeAddress.isEmpty ? u.address : u.storeAddress}\n'
+                                        'No. HP: ${u.storePhone.isEmpty ? u.phone : u.storePhone}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: Colors.grey.shade700,

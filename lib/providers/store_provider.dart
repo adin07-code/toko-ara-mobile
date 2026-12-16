@@ -1328,7 +1328,8 @@ class StoreProvider extends ChangeNotifier {
     final p = password.trim();
     final matched = _users.where(
       (user) =>
-          user.username.toLowerCase() == u &&
+          (user.username.toLowerCase() == u ||
+              (user.email.isNotEmpty && user.email.toLowerCase() == u)) &&
           SecurityService.verifyPassword(
             username: user.username,
             inputPassword: p,
@@ -1486,14 +1487,26 @@ class StoreProvider extends ChangeNotifier {
       )
       .toList();
 
+  static bool _isValidEmail(String email) {
+    final trimmed = email.trim();
+    final atIdx = trimmed.indexOf('@');
+    final dotIdx = trimmed.lastIndexOf('.');
+    return atIdx > 0 &&
+        dotIdx > atIdx + 1 &&
+        dotIdx < trimmed.length - 1 &&
+        !trimmed.contains(' ');
+  }
+
   Future<({bool ok, String message})> registerBuyer({
     required String fullName,
+    String email = '',
     required String phone,
     required String address,
     required String username,
     required String password,
   }) async {
     final cleanName = fullName.trim();
+    final cleanEmail = email.trim().toLowerCase();
     final cleanPhone = phone.trim();
     final cleanAddr = address.trim();
     final cleanUser = username.trim().toLowerCase();
@@ -1501,6 +1514,13 @@ class StoreProvider extends ChangeNotifier {
 
     if (cleanName.isEmpty || cleanPhone.isEmpty || cleanAddr.isEmpty) {
       return (ok: false, message: 'Nama lengkap, No. HP, dan Alamat wajib diisi.');
+    }
+    if (cleanEmail.isNotEmpty && !_isValidEmail(cleanEmail)) {
+      return (ok: false, message: 'Format email tidak valid.');
+    }
+    if (cleanEmail.isNotEmpty &&
+        _users.any((u) => u.email.isNotEmpty && u.email.toLowerCase() == cleanEmail)) {
+      return (ok: false, message: 'Email "$cleanEmail" sudah terdaftar.');
     }
     if (cleanUser.length < 3 || cleanUser.contains(' ')) {
       return (
@@ -1543,6 +1563,7 @@ class StoreProvider extends ChangeNotifier {
       customerLevel: PriceTier.umum,
       linkedCustomerId: custId,
       isMember: false,
+      email: cleanEmail,
       phone: cleanPhone,
       address: cleanAddr,
       resellerStatus: ResellerStatus.none,
@@ -1571,6 +1592,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<({bool ok, String message})> activateMembership({
+    String? email,
     required String phone,
     required String address,
   }) async {
@@ -1578,10 +1600,14 @@ class StoreProvider extends ChangeNotifier {
     if (user == null || !user.isPelanggan) {
       return (ok: false, message: 'Hanya akun pembeli yang dapat mendaftar Member.');
     }
+    final cleanEmail = (email ?? user.email).trim().toLowerCase();
     final cleanPhone = phone.trim();
     final cleanAddr = address.trim();
     if (cleanPhone.isEmpty || cleanAddr.isEmpty) {
       return (ok: false, message: 'No. HP dan Alamat wajib diisi untuk kartu Member.');
+    }
+    if (cleanEmail.isNotEmpty && !_isValidEmail(cleanEmail)) {
+      return (ok: false, message: 'Format email tidak valid.');
     }
 
     final now = DateTime.now();
@@ -1591,6 +1617,7 @@ class StoreProvider extends ChangeNotifier {
     final updated = user.copyWith(
       isMember: true,
       memberNo: memberNo,
+      email: cleanEmail,
       phone: cleanPhone,
       address: cleanAddr,
     );
@@ -1613,6 +1640,39 @@ class StoreProvider extends ChangeNotifier {
       ok: true,
       message: 'Selamat! Anda resmi menjadi Member GSI ($memberNo).',
     );
+  }
+
+  Future<({bool ok, String message})> updateCurrentUserEmail(
+    String rawEmail,
+  ) async {
+    final user = _currentUser;
+    if (user == null) {
+      return (ok: false, message: 'Silakan login terlebih dahulu.');
+    }
+    final cleanEmail = rawEmail.trim().toLowerCase();
+    if (cleanEmail.isEmpty || !_isValidEmail(cleanEmail)) {
+      return (ok: false, message: 'Masukkan alamat email yang valid.');
+    }
+    final duplicate = _users.any(
+      (u) =>
+          u.id != user.id &&
+          u.email.isNotEmpty &&
+          u.email.toLowerCase() == cleanEmail,
+    );
+    if (duplicate) {
+      return (ok: false, message: 'Email "$cleanEmail" sudah digunakan akun lain.');
+    }
+
+    final updated = user.copyWith(email: cleanEmail);
+    _replaceCurrentUser(updated);
+    _recordSecurityLog(
+      event: 'EMAIL_UPDATE',
+      actor: updated.username.toUpperCase(),
+      detail: 'Memperbarui email akun menjadi $cleanEmail',
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Email berhasil disimpan ($cleanEmail).');
   }
 
   Future<({bool ok, String message})> submitResellerApplication({

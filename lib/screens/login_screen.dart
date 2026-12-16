@@ -76,6 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _openRegisterSheet(BuildContext context) async {
     HapticFeedback.selectionClick();
     final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final usernameCtrl = TextEditingController();
@@ -135,6 +136,20 @@ class _LoginScreenState extends State<LoginScreen> {
                       labelText: 'Nama Lengkap',
                       prefixIcon: Icon(
                         Icons.badge_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('register_email_field'),
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(
+                        Icons.email_outlined,
                         color: AppTheme.primaryRed,
                       ),
                     ),
@@ -265,6 +280,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             final store = context.read<StoreProvider>();
                             final res = await store.registerBuyer(
                               fullName: nameCtrl.text,
+                              email: emailCtrl.text,
                               phone: phoneCtrl.text,
                               address: addressCtrl.text,
                               username: usernameCtrl.text,
@@ -427,8 +443,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               controller: _userCtrl,
                               textInputAction: TextInputAction.next,
                               decoration: const InputDecoration(
-                                labelText: 'Username',
-                                hintText: 'Masukkan username',
+                                labelText: 'Username / Email',
+                                hintText: 'Masukkan username atau email',
                                 prefixIcon: Icon(
                                   Icons.person_outline_rounded,
                                   color: AppTheme.primaryRed,

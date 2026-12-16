@@ -92,9 +92,10 @@ void main() {
     final store = StoreProvider();
     await store.init();
 
-    // 1. Register new buyer account
+    // 1. Register new buyer account with email
     final reg = await store.registerBuyer(
       fullName: 'Budi Santoso',
+      email: 'budi@gmail.com',
       phone: '081234567890',
       address: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
       username: 'budi',
@@ -103,7 +104,13 @@ void main() {
     expect(reg.ok, isTrue);
     expect(store.isLoggedIn, isTrue);
     expect(store.isPelanggan, isTrue);
+    expect(store.currentUser!.email, 'budi@gmail.com');
     expect(store.currentUser!.isMember, isFalse);
+
+    // Update email test
+    final emailUpd = await store.updateCurrentUserEmail('budi.toko@gmail.com');
+    expect(emailUpd.ok, isTrue);
+    expect(store.currentUser!.email, 'budi.toko@gmail.com');
 
     // Cannot apply reseller before becoming Member
     final earlyReseller = await store.submitResellerApplication(
