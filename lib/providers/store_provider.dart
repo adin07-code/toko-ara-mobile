@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/seed_data.dart';
+import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
@@ -40,6 +41,7 @@ class ChartPeriodPoint {
 class StoreProvider extends ChangeNotifier {
   static const String _storageKey = 'toko_ara_mobile_state_v1';
   static const String _cloudConfigKey = 'toko_ara_cloud_config_v1';
+  static const String _sessionUserKey = 'toko_ara_logged_user_v1';
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -60,6 +62,9 @@ class StoreProvider extends ChangeNotifier {
   DateTime? get lastSyncTime => _lastSyncTime;
 
   List<Branch> _branches = [];
+  List<AppUser> _users = [];
+  List<AttendanceRecord> _attendance = [];
+  AppUser? _currentUser;
   List<Product> _products = [];
   List<Customer> _customers = [];
   List<Supplier> _suppliers = [];
@@ -82,6 +87,11 @@ class StoreProvider extends ChangeNotifier {
 
   // Getters
   List<Branch> get branches => List.unmodifiable(_branches);
+  List<AppUser> get users => List.unmodifiable(_users);
+  List<AttendanceRecord> get attendance => List.unmodifiable(_attendance);
+  AppUser? get currentUser => _currentUser;
+  bool get isLoggedIn => _currentUser != null;
+  bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
   List<Product> get products => List.unmodifiable(_products);
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Supplier> get suppliers => List.unmodifiable(_suppliers);
@@ -277,6 +287,18 @@ class StoreProvider extends ChangeNotifier {
     } else {
       _loadSeedData();
     }
+
+    final savedUsername = prefs.getString(_sessionUserKey);
+    if (savedUsername != null && savedUsername.isNotEmpty) {
+      final matched = _users.where(
+        (u) => u.username.toLowerCase() == savedUsername.toLowerCase(),
+      );
+      if (matched.isNotEmpty) {
+        _currentUser = matched.first;
+        _operatorName = _currentUser!.username.toUpperCase();
+      }
+    }
+
     _initialized = true;
     notifyListeners();
   }
@@ -285,6 +307,14 @@ class StoreProvider extends ChangeNotifier {
     _branches = (data['branches'] as List<dynamic>)
         .map((e) => Branch.fromJson(e as Map<String, dynamic>))
         .toList();
+    _users = (data['users'] as List<dynamic>?)
+            ?.map((e) => AppUser.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        List.of(SeedData.users());
+    _attendance = (data['attendance'] as List<dynamic>?)
+            ?.map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        [];
     _products = (data['products'] as List<dynamic>)
         .map((e) => Product.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -321,6 +351,8 @@ class StoreProvider extends ChangeNotifier {
 
   Map<String, dynamic> _buildSnapshotMap() => {
         'branches': _branches.map((e) => e.toJson()).toList(),
+        'users': _users.map((e) => e.toJson()).toList(),
+        'attendance': _attendance.map((e) => e.toJson()).toList(),
         'products': _products.map((e) => e.toJson()).toList(),
         'customers': _customers.map((e) => e.toJson()).toList(),
         'suppliers': _suppliers.map((e) => e.toJson()).toList(),
@@ -337,6 +369,8 @@ class StoreProvider extends ChangeNotifier {
 
   void _loadSeedData() {
     _branches = List.of(SeedData.branches());
+    _users = List.of(SeedData.users());
+    _attendance = [];
     _products = List.of(SeedData.products());
     _customers = List.of(SeedData.customers());
     _suppliers = List.of(SeedData.suppliers());
@@ -1000,6 +1034,107 @@ class StoreProvider extends ChangeNotifier {
         items: items,
       ),
     );
+    await _persist();
+    notifyListeners();
+  }
+
+  // Authentication, Role & Shift Attendance
+  Future<bool> login({
+    required String username,
+    required String password,
+    String? branchCode,
+  }) async {
+    final u = username.trim().toLowerCase();
+    final p = password.trim();
+    final matched = _users.where(
+      (user) => user.username.toLowerCase() == u && user.password == p,
+    );
+    if (matched.isEmpty) return false;
+
+    final logged = matched.first;
+    _currentUser = logged;
+    _operatorName = logged.username.toUpperCase();
+    if (branchCode != null && branchCode.isNotEmpty) {
+      _selectedBranchCode = branchCode;
+    } else {
+      _selectedBranchCode = logged.defaultBranch;
+    }
+
+    _attendance.insert(
+      0,
+      AttendanceRecord(
+        id: 'att-${DateTime.now().millisecondsSinceEpoch}',
+        username: logged.username,
+        fullName: logged.fullName,
+        role: logged.role.label,
+        cabang: _selectedBranchCode,
+        action: 'MASUK',
+        timestamp: DateTime.now(),
+        note: 'Login shift otomatis',
+      ),
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_sessionUserKey, logged.username);
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> logout() async {
+    if (_currentUser != null) {
+      _attendance.insert(
+        0,
+        AttendanceRecord(
+          id: 'att-${DateTime.now().millisecondsSinceEpoch}',
+          username: _currentUser!.username,
+          fullName: _currentUser!.fullName,
+          role: _currentUser!.role.label,
+          cabang: _selectedBranchCode,
+          action: 'PULANG',
+          timestamp: DateTime.now(),
+          note: 'Logout shift',
+        ),
+      );
+      await _persist();
+    }
+    _currentUser = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_sessionUserKey);
+    notifyListeners();
+  }
+
+  Future<void> recordAttendance({
+    required String action,
+    String note = '',
+  }) async {
+    final user = _currentUser;
+    _attendance.insert(
+      0,
+      AttendanceRecord(
+        id: 'att-${DateTime.now().millisecondsSinceEpoch}',
+        username: user?.username ?? _operatorName.toLowerCase(),
+        fullName: user?.fullName ?? _operatorName,
+        role: user?.role.label ?? 'ADMIN',
+        cabang: _selectedBranchCode,
+        action: action,
+        timestamp: DateTime.now(),
+        note: note.isEmpty ? 'Absensi manual di aplikasi' : note,
+      ),
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> addUser(AppUser user) async {
+    _users.add(user);
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> deleteUser(String userId) async {
+    if (_currentUser?.id == userId) return;
+    _users.removeWhere((u) => u.id == userId);
     await _persist();
     notifyListeners();
   }

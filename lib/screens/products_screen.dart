@@ -205,20 +205,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceBg,
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.primaryNavy,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Produk Baru'),
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const ProductFormScreen(),
-            ),
-          );
-        },
-      ),
+      floatingActionButton: store.isAdmin
+          ? FloatingActionButton.extended(
+              backgroundColor: AppTheme.primaryNavy,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Produk Baru'),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ProductFormScreen(),
+                  ),
+                );
+              },
+            )
+          : null,
       body: Column(
         children: [
           // Top Banner matching "Daftar Product" + "Customer Ini Menggunakan Harga: UMUM"
@@ -372,36 +374,37 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                       ),
                                     ),
                                   ),
-                                  PopupMenuButton<String>(
-                                    padding: EdgeInsets.zero,
-                                    onSelected: (val) {
-                                      if (val == 'edit') {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => ProductFormScreen(
-                                              existingProduct: product,
+                                  if (store.isAdmin)
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      onSelected: (val) {
+                                        if (val == 'edit') {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => ProductFormScreen(
+                                                existingProduct: product,
+                                              ),
                                             ),
-                                          ),
-                                        );
-                                      } else if (val == 'delete') {
-                                        store.deleteProduct(product.id);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Edit Produk Lengkap'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text(
-                                          'Hapus Produk',
-                                          style: TextStyle(color: Colors.red),
+                                          );
+                                        } else if (val == 'delete') {
+                                          store.deleteProduct(product.id);
+                                        }
+                                      },
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(
+                                          value: 'edit',
+                                          child: Text('Edit Produk Lengkap'),
                                         ),
-                                      ),
-                                    ],
-                                  ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Text(
+                                            'Hapus Produk',
+                                            style: TextStyle(color: Colors.red),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -431,41 +434,43 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                               ),
                                             ),
                                           ),
-                                          InkWell(
-                                            onTap: () => _showQuickEditPriceDialog(
-                                              context,
-                                              store,
-                                              product,
-                                              unit,
-                                            ),
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 7,
-                                                vertical: 3,
+                                          if (store.isAdmin) ...[
+                                            InkWell(
+                                              onTap: () => _showQuickEditPriceDialog(
+                                                context,
+                                                store,
+                                                product,
+                                                unit,
                                               ),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white,
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(color: AppTheme.cardBorder),
-                                              ),
-                                              child: const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(Icons.edit, size: 12, color: AppTheme.primaryNavy),
-                                                  SizedBox(width: 3),
-                                                  Text(
-                                                    'Harga',
-                                                    style: TextStyle(
-                                                      fontSize: 10.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: AppTheme.primaryNavy,
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(color: AppTheme.cardBorder),
+                                                ),
+                                                child: const Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(Icons.edit, size: 12, color: AppTheme.primaryNavy),
+                                                    SizedBox(width: 3),
+                                                    Text(
+                                                      'Harga',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: AppTheme.primaryNavy,
+                                                      ),
                                                     ),
-                                                  ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 6),
+                                            const SizedBox(width: 6),
+                                          ],
                                           InkWell(
                                             onTap: () {
                                               store.addToCart(product, unit: unit);

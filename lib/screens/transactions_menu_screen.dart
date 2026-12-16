@@ -17,6 +17,7 @@ class TransactionsMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
 
+    final isAdmin = store.isAdmin;
     final items = [
       _MenuAction(
         title: 'Penjualan (Kasir)',
@@ -25,13 +26,14 @@ class TransactionsMenuScreen extends StatelessWidget {
         color: AppTheme.kpiSalesTeal,
         onTap: onGoToPos,
       ),
-      _MenuAction(
-        title: 'Pembelian',
-        subtitle: 'Restok barang dari supplier',
-        icon: Icons.add_business,
-        color: AppTheme.kpiPurchaseGreen,
-        onTap: () => _openPurchaseSheet(context, store),
-      ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Pembelian',
+          subtitle: 'Restok barang dari supplier',
+          icon: Icons.add_business,
+          color: AppTheme.kpiPurchaseGreen,
+          onTap: () => _openPurchaseSheet(context, store),
+        ),
       _MenuAction(
         title: 'Retur Penjualan',
         subtitle: 'Pengembalian barang customer',
@@ -39,34 +41,38 @@ class TransactionsMenuScreen extends StatelessWidget {
         color: Colors.orange.shade700,
         onTap: () => _openReturnSheet(context, store, 'PENJUALAN'),
       ),
-      _MenuAction(
-        title: 'Retur Pembelian',
-        subtitle: 'Pengembalian barang ke supplier',
-        icon: Icons.keyboard_return,
-        color: Colors.deepOrange.shade700,
-        onTap: () => _openReturnSheet(context, store, 'PEMBELIAN'),
-      ),
-      _MenuAction(
-        title: 'Stok Opname',
-        subtitle: 'Penyesuaian stok fisik & sistem',
-        icon: Icons.fact_check_outlined,
-        color: AppTheme.primaryNavy,
-        onTap: () => _openStockOpnameSheet(context, store),
-      ),
-      _MenuAction(
-        title: 'Piutang Customer',
-        subtitle: AppFormatters.rupiah(store.totalReceivables),
-        icon: Icons.account_balance_wallet_outlined,
-        color: Colors.amber.shade800,
-        onTap: () => _openReceivablesSheet(context, store),
-      ),
-      _MenuAction(
-        title: 'Hutang Supplier',
-        subtitle: AppFormatters.rupiah(store.totalPayables),
-        icon: Icons.payments_outlined,
-        color: Colors.red.shade700,
-        onTap: () => _openPayablesSheet(context, store),
-      ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Retur Pembelian',
+          subtitle: 'Pengembalian barang ke supplier',
+          icon: Icons.keyboard_return,
+          color: Colors.deepOrange.shade700,
+          onTap: () => _openReturnSheet(context, store, 'PEMBELIAN'),
+        ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Stok Opname',
+          subtitle: 'Penyesuaian stok fisik & sistem',
+          icon: Icons.fact_check_outlined,
+          color: AppTheme.primaryNavy,
+          onTap: () => _openStockOpnameSheet(context, store),
+        ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Piutang Customer',
+          subtitle: AppFormatters.rupiah(store.totalReceivables),
+          icon: Icons.account_balance_wallet_outlined,
+          color: Colors.amber.shade800,
+          onTap: () => _openReceivablesSheet(context, store),
+        ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Hutang Supplier',
+          subtitle: AppFormatters.rupiah(store.totalPayables),
+          icon: Icons.payments_outlined,
+          color: Colors.red.shade700,
+          onTap: () => _openPayablesSheet(context, store),
+        ),
       _MenuAction(
         title: 'Order Customer',
         subtitle: '${store.orders.where((o) => o.status == 'PENDING').length} order menunggu',
@@ -80,6 +86,13 @@ class TransactionsMenuScreen extends StatelessWidget {
         icon: Icons.qr_code_2,
         color: Colors.teal.shade700,
         onTap: () => _openPriceTagPreview(context, store),
+      ),
+      _MenuAction(
+        title: 'Absensi Shift',
+        subtitle: '${store.attendance.length} log absensi',
+        icon: Icons.fingerprint,
+        color: const Color(0xFF7C3AED),
+        onTap: () => _openAttendanceSheet(context, store),
       ),
     ];
 
@@ -982,6 +995,132 @@ class TransactionsMenuScreen extends StatelessWidget {
                   },
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  Future<void> _openAttendanceSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    final noteCtrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Absensi Shift Operator',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${st.currentUser?.fullName ?? st.operatorName} • ${st.activeBranch.name}',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Shift (opsional)',
+                  hintText: 'Contoh: Shift pagi / serah terima kas',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.posGreen,
+                      ),
+                      icon: const Icon(Icons.login),
+                      label: const Text('Absen Masuk'),
+                      onPressed: () async {
+                        await st.recordAttendance(
+                          action: 'MASUK',
+                          note: noteCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Absen MASUK tercatat')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange.shade800,
+                      ),
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Absen Pulang'),
+                      onPressed: () async {
+                        await st.recordAttendance(
+                          action: 'PULANG',
+                          note: noteCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Absen PULANG tercatat')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (st.attendance.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'Log Absensi Terbaru',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+                const SizedBox(height: 6),
+                ...st.attendance.take(4).map(
+                      (a) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          a.action == 'MASUK' ? Icons.login : Icons.logout,
+                          color: a.action == 'MASUK'
+                              ? AppTheme.posGreen
+                              : Colors.orange.shade800,
+                          size: 18,
+                        ),
+                        title: Text(
+                          '${a.username.toUpperCase()} (${a.role}) • ${a.action}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${AppFormatters.dateTimeShort(a.timestamp)} • ${a.cabang} • ${a.note}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ),
+              ],
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toko_ara_mobile/main.dart';
@@ -8,8 +9,19 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('TokoAraApp renders Dashboard and navigates tabs', (tester) async {
+  testWidgets('LoginScreen logs in as admin and navigates Dashboard -> Kasir -> Produk', (
+    tester,
+  ) async {
     await tester.pumpWidget(const TokoAraApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('GRIYA SARANA INFORMATIKA'), findsOneWidget);
+    expect(find.text('Log on'), findsWidgets);
+
+    // Quick-fill admin / admin and submit
+    await tester.tap(find.text('admin / admin'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Log on'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard TOKO SEMBAKO'), findsOneWidget);
@@ -24,22 +36,36 @@ void main() {
     expect(find.text('ABC ALKALINE A3'), findsOneWidget);
   });
 
-  test('StoreProvider handles multi-tier pricing, multi-unit & checkout', () async {
+  test('StoreProvider handles admin/kasir/demo login, attendance, pricing & checkout', () async {
     final store = StoreProvider();
     await store.init();
+
+    // Invalid login fails
+    expect(await store.login(username: 'admin', password: 'wrong'), isFalse);
+
+    // Kasir login succeeds with non-admin role and logs MASUK attendance
+    expect(await store.login(username: 'kasir', password: 'kasir'), isTrue);
+    expect(store.isAdmin, isFalse);
+    expect(store.attendance.first.action, 'MASUK');
+
+    // Logout logs PULANG
+    await store.logout();
+    expect(store.isLoggedIn, isFalse);
+    expect(store.attendance.first.action, 'PULANG');
+
+    // Demo login succeeds as admin
+    expect(await store.login(username: 'demo', password: 'demo'), isTrue);
+    expect(store.isAdmin, isTrue);
 
     final alkaline = store.products.firstWhere((p) => p.id == 'prod-1');
     final initialStock = alkaline.stockBase;
 
-    // Add as UMUM customer (14,000)
     store.addToCart(alkaline);
     expect(store.cartTotal, 14000);
 
-    // Switch customer to RESELER -> automatically recalculates to 12,500
     store.setActiveCustomer('cust-warung-berkah');
     expect(store.cartTotal, 12500);
 
-    // Complete sale -> stock decreases by 1
     final tx = await store.completeSale(paymentMethod: 'TUNAI', paidAmount: 20000);
     expect(tx.total, 12500);
     expect(tx.changeAmount, 7500);

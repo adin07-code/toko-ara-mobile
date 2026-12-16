@@ -1,3 +1,4 @@
+import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
@@ -29,6 +30,33 @@ class SeedData {
     'LTR',
     'LSN',
   ];
+
+  static List<AppUser> users() => const [
+        AppUser(
+          id: 'usr-admin',
+          username: 'admin',
+          password: 'admin',
+          fullName: 'ADMIN7 - ADMINISTRATOR',
+          role: UserRole.admin,
+          defaultBranch: 'ARA-SATU',
+        ),
+        AppUser(
+          id: 'usr-kasir',
+          username: 'kasir',
+          password: 'kasir',
+          fullName: 'KASIR 1 - TOKO ARA',
+          role: UserRole.kasir,
+          defaultBranch: 'ARA-SATU',
+        ),
+        AppUser(
+          id: 'usr-demo',
+          username: 'demo',
+          password: 'demo',
+          fullName: 'DEMO GSI OPERATOR',
+          role: UserRole.admin,
+          defaultBranch: 'CEMARA INDAH',
+        ),
+      ];
 
   static List<Branch> branches() => const [
         Branch(

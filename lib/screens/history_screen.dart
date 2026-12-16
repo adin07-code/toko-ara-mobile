@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../providers/store_provider.dart';
@@ -15,8 +16,38 @@ class HistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
 
+    final isAdmin = store.isAdmin;
+    if (!isAdmin) {
+      return DefaultTabController(
+        length: 2,
+        child: Column(
+          children: [
+            Container(
+              color: Colors.white,
+              child: const TabBar(
+                labelColor: AppTheme.primaryNavy,
+                indicatorColor: AppTheme.primaryNavy,
+                tabs: [
+                  Tab(text: 'History Penjualan'),
+                  Tab(text: 'Absensi Shift'),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _SalesHistoryTab(store: store),
+                  _AttendanceHistoryTab(store: store),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return DefaultTabController(
-      length: 5,
+      length: 6,
       child: Column(
         children: [
           Container(
@@ -31,7 +62,8 @@ class HistoryScreen extends StatelessWidget {
                 Tab(text: 'Pembelian & Retur'),
                 Tab(text: 'Pergerakan Stok'),
                 Tab(text: 'Piutang / Hutang'),
-                Tab(text: 'Master & Data'),
+                Tab(text: 'Absensi'),
+                Tab(text: 'Master & User'),
               ],
             ),
           ),
@@ -42,6 +74,7 @@ class HistoryScreen extends StatelessWidget {
                 _PurchasesReturnsTab(store: store),
                 _StockMovementsTab(store: store),
                 _DebtPaymentsTab(store: store),
+                _AttendanceHistoryTab(store: store),
                 _MasterDataTab(store: store),
               ],
             ),
@@ -98,7 +131,9 @@ class _SalesHistoryTab extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  '${AppFormatters.dateTimeShort(s.date)} • ${s.items.length} item • ${s.paymentMethod} • Profit: ${AppFormatters.rupiah(s.profit)}',
+                  store.isAdmin
+                      ? '${AppFormatters.dateTimeShort(s.date)} • ${s.items.length} item • ${s.paymentMethod} • Profit: ${AppFormatters.rupiah(s.profit)}'
+                      : '${AppFormatters.dateTimeShort(s.date)} • ${s.items.length} item • ${s.paymentMethod}',
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
               ],
@@ -325,6 +360,60 @@ class _DebtPaymentsTab extends StatelessWidget {
   }
 }
 
+class _AttendanceHistoryTab extends StatelessWidget {
+  final StoreProvider store;
+
+  const _AttendanceHistoryTab({required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.attendance.isEmpty) {
+      return const Center(child: Text('Belum ada catatan absensi shift'));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: store.attendance.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final a = store.attendance[idx];
+        final isIn = a.action == 'MASUK';
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor:
+                  isIn ? const Color(0xFFDCFCE7) : const Color(0xFFFFEDD5),
+              child: Icon(
+                isIn ? Icons.login : Icons.logout,
+                color: isIn ? AppTheme.posGreen : Colors.orange.shade800,
+                size: 18,
+              ),
+            ),
+            title: Text(
+              '${a.fullName} (${a.role})',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            subtitle: Text(
+              '${AppFormatters.dateTimeShort(a.timestamp)} • ${a.cabang}\n${a.note}',
+              style: const TextStyle(fontSize: 11.5),
+            ),
+            trailing: Chip(
+              label: Text(
+                a.action,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: isIn ? AppTheme.posGreen : Colors.orange.shade800,
+                ),
+              ),
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _MasterDataTab extends StatelessWidget {
   final StoreProvider store;
 
@@ -447,11 +536,134 @@ class _MasterDataTab extends StatelessWidget {
     );
   }
 
+  Future<void> _showAddUserDialog(BuildContext context) async {
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    UserRole role = UserRole.kasir;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Tambah User / Operator'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: userCtrl,
+                decoration: const InputDecoration(labelText: 'Username Login'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: passCtrl,
+                decoration: const InputDecoration(labelText: 'Password'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<UserRole>(
+                initialValue: role,
+                decoration: const InputDecoration(labelText: 'Hak Akses Role'),
+                items: UserRole.values
+                    .map((r) => DropdownMenuItem(value: r, child: Text(r.label)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => role = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            ElevatedButton(
+              onPressed: () async {
+                if (userCtrl.text.trim().isEmpty || passCtrl.text.trim().isEmpty) {
+                  return;
+                }
+                await store.addUser(
+                  AppUser(
+                    id: 'usr-${DateTime.now().millisecondsSinceEpoch}',
+                    username: userCtrl.text.trim().toLowerCase(),
+                    password: passCtrl.text.trim(),
+                    fullName: nameCtrl.text.trim().isEmpty
+                        ? userCtrl.text.trim().toUpperCase()
+                        : nameCtrl.text.trim().toUpperCase(),
+                    role: role,
+                    defaultBranch: store.selectedBranchCode,
+                  ),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Master User / Operator',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.person_add_outlined, size: 17),
+              label: const Text('Tambah User'),
+              onPressed: () => _showAddUserDialog(context),
+            ),
+          ],
+        ),
+        ...store.users.map(
+          (u) => Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              leading: CircleAvatar(
+                radius: 16,
+                backgroundColor: u.isAdmin
+                    ? AppTheme.primaryNavy
+                    : AppTheme.kpiSalesTeal,
+                child: Icon(
+                  u.isAdmin ? Icons.admin_panel_settings : Icons.point_of_sale,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              title: Text(
+                '${u.username} • ${u.fullName}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text('Role: ${u.role.label} • Cabang: ${u.defaultBranch}'),
+              trailing: u.id == store.currentUser?.id
+                  ? const Chip(
+                      label: Text('Aktif', style: TextStyle(fontSize: 10)),
+                      visualDensity: VisualDensity.compact,
+                    )
+                  : IconButton(
+                      icon: Icon(
+                        Icons.delete_outline,
+                        color: Colors.red.shade600,
+                        size: 19,
+                      ),
+                      onPressed: () => store.deleteUser(u.id),
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             const Expanded(
