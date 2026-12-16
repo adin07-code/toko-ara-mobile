@@ -1,4 +1,4 @@
-name: Build & Deploy Toko Ara POS to Hostinger
+name: Build & Deploy GSI POS to Hostinger
 
 on:
   push:
@@ -44,7 +44,7 @@ jobs:
       - name: Upload APK Artifact to GitHub Actions
         uses: actions/upload-artifact@v4
         with:
-          name: TokoAraPOS-release-apk
+          name: GSI-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Assemble Hostinger Deploy Package
@@ -54,7 +54,7 @@ jobs:
           cp hostinger_public/.htaccess hostinger_dist/.htaccess
           cp hostinger_public/download.html hostinger_dist/download.html
           cp -r hostinger_backend/api hostinger_dist/api
-          cp build/app/outputs/flutter-apk/app-release.apk hostinger_dist/downloads/TokoAraPOS-v1.0.0-release.apk
+          cp build/app/outputs/flutter-apk/app-release.apk hostinger_dist/downloads/GSI-v1.4.1-release.apk
 
       - name: Check Hostinger FTP credentials
         id: check_ftp
@@ -70,7 +70,7 @@ jobs:
             echo "Hostinger FTP secrets belum diisi; lewati langkah deploy FTP."
           fi
 
-      - name: Deploy to Hostinger (toko.adinnugraha.site) via FTP
+      - name: Deploy to Hostinger (adinnugraha.site/gsi) via FTP
         if: steps.check_ftp.outputs.ready == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
