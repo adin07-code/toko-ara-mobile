@@ -33,6 +33,18 @@ enum MemberStatus {
   }
 }
 
+enum AccountTierPreset {
+  buyer('Pembeli Biasa'),
+  member('Member Aktif'),
+  reseller('Reseller Aktif'),
+  vip('Member VIP Khusus'),
+  kasir('Kasir (Reseller)'),
+  admin('Admin (Developer)');
+
+  final String label;
+  const AccountTierPreset(this.label);
+}
+
 enum ResellerStatus {
   none('BELUM MENGAJUKAN'),
   pending('MENUNGGU PERSETUJUAN'),
@@ -117,8 +129,18 @@ class AppUser {
   bool get isActiveReseller =>
       customerLevel == PriceTier.reseler || customerLevel == PriceTier.khusus;
 
+  AccountTierPreset get tierPreset {
+    if (isAdmin) return AccountTierPreset.admin;
+    if (isKasir) return AccountTierPreset.kasir;
+    if (customerLevel == PriceTier.khusus) return AccountTierPreset.vip;
+    if (customerLevel == PriceTier.reseler) return AccountTierPreset.reseller;
+    if (isMember) return AccountTierPreset.member;
+    return AccountTierPreset.buyer;
+  }
+
   String get roleDisplay {
-    if (!isPelanggan) return role.label;
+    if (isAdmin) return 'ADMIN (DEVELOPER)';
+    if (isKasir) return 'KASIR (RESELLER)';
     if (customerLevel == PriceTier.khusus) return 'MEMBER VIP KHUSUS';
     if (customerLevel == PriceTier.reseler) return 'RESELLER AKTIF';
     if (isMember) return 'MEMBER GSI';

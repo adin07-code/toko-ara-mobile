@@ -208,6 +208,40 @@ void main() {
     expect(siti.isMember, isTrue);
     expect(siti.memberApprovedBy, contains(createdKasir.kasirUsername));
     expect(siti.memberApprovedByStore, 'WARUNG BUDI MAKMUR');
+
+    // 7. Admin (Developer) full control: downgrade Reseller -> Member (revokes Kasir), Member -> Buyer, edit & delete!
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+
+    await store.adminCancelResellerStatus(budiId);
+    final budiAsMember = store.users.firstWhere((u) => u.id == budiId);
+    expect(budiAsMember.isMember, isTrue);
+    expect(budiAsMember.customerLevel, PriceTier.umum);
+    expect(budiAsMember.generatedKasirUsername, isEmpty);
+    expect(
+      store.users.any((u) => u.username == createdKasir.kasirUsername),
+      isFalse,
+    );
+
+    await store.adminCancelMemberStatus(budiId);
+    final budiAsBuyer = store.users.firstWhere((u) => u.id == budiId);
+    expect(budiAsBuyer.isMember, isFalse);
+    expect(budiAsBuyer.memberStatus, MemberStatus.none);
+
+    final editRes = await store.adminUpdateUser(
+      userId: sitiId,
+      fullName: 'Siti Updated',
+      email: 'siti.baru@gmail.com',
+      phone: '081999888777',
+      address: 'Cirebon Kota',
+      tier: AccountTierPreset.buyer,
+      newPassword: 'newpass99',
+    );
+    expect(editRes.ok, isTrue);
+    expect(store.users.firstWhere((u) => u.id == sitiId).isMember, isFalse);
+
+    await store.deleteUser(budiId);
+    expect(store.users.any((u) => u.id == budiId), isFalse);
   });
 
   test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {

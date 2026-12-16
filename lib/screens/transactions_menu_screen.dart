@@ -10,6 +10,7 @@ import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/responsive.dart';
+import '../widgets/admin_user_manager_sheet.dart';
 
 class TransactionsMenuScreen extends StatelessWidget {
   final VoidCallback onGoToPos;
@@ -22,6 +23,22 @@ class TransactionsMenuScreen extends StatelessWidget {
 
     final isAdmin = store.isAdmin;
     final items = [
+      if (isAdmin)
+        _MenuAction(
+          title: 'Kelola Semua Akun (Admin)',
+          subtitle:
+              '${store.users.length} akun • Ubah level, edit, batalkan, & hapus',
+          icon: Icons.manage_accounts_rounded,
+          color: AppTheme.primaryRed,
+          onTap: () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            builder: (_) => const AdminUserManagerSheet(),
+          ),
+        ),
       if (isAdmin)
         _MenuAction(
           title: 'Restok Barang (Pembelian)',
@@ -1310,6 +1327,53 @@ class TransactionsMenuScreen extends StatelessWidget {
                                           ],
                                         ),
                                       ],
+                                      if (st.isAdmin && !isPending) ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children: [
+                                            OutlinedButton.icon(
+                                              icon: const Icon(Icons.edit_outlined, size: 15),
+                                              label: const Text('Edit'),
+                                              onPressed: () => showAdminEditUserDialog(
+                                                context,
+                                                st,
+                                                u,
+                                              ),
+                                            ),
+                                            if (isApproved)
+                                              OutlinedButton.icon(
+                                                icon: const Icon(Icons.undo_rounded, size: 15),
+                                                label: const Text('Turunkan ke Pembeli'),
+                                                onPressed: () async {
+                                                  await st.adminCancelMemberStatus(u.id);
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Member @${u.username} diturunkan ke Pembeli Biasa.',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            TextButton.icon(
+                                              style: TextButton.styleFrom(
+                                                foregroundColor: Colors.red.shade700,
+                                              ),
+                                              icon: const Icon(Icons.delete_outline, size: 16),
+                                              label: const Text('Hapus'),
+                                              onPressed: () => confirmAdminDeleteUser(
+                                                context,
+                                                st,
+                                                u,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -1579,6 +1643,53 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                     );
                                                   }
                                                 },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if (st.isAdmin && !isPending) ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children: [
+                                            OutlinedButton.icon(
+                                              icon: const Icon(Icons.edit_outlined, size: 15),
+                                              label: const Text('Edit'),
+                                              onPressed: () => showAdminEditUserDialog(
+                                                context,
+                                                st,
+                                                u,
+                                              ),
+                                            ),
+                                            if (isApproved)
+                                              OutlinedButton.icon(
+                                                icon: const Icon(Icons.undo_rounded, size: 15),
+                                                label: const Text('Turunkan ke Member'),
+                                                onPressed: () async {
+                                                  await st.adminCancelResellerStatus(u.id);
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Reseller @${u.username} diturunkan ke Member (akun Kasir dicabut).',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            TextButton.icon(
+                                              style: TextButton.styleFrom(
+                                                foregroundColor: Colors.red.shade700,
+                                              ),
+                                              icon: const Icon(Icons.delete_outline, size: 16),
+                                              label: const Text('Hapus'),
+                                              onPressed: () => confirmAdminDeleteUser(
+                                                context,
+                                                st,
+                                                u,
                                               ),
                                             ),
                                           ],

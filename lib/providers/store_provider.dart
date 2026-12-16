@@ -1940,17 +1940,338 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _removeGeneratedKasirOf(AppUser target) {
+    if (target.generatedKasirUsername.isEmpty) return;
+    _users.removeWhere(
+      (u) =>
+          u.isKasir &&
+          u.username.toLowerCase() ==
+              target.generatedKasirUsername.toLowerCase(),
+    );
+  }
+
+  Future<({bool ok, String message})> adminUpdateUser({
+    required String userId,
+    required String fullName,
+    String email = '',
+    String phone = '',
+    String address = '',
+    required AccountTierPreset tier,
+    String storeName = '',
+    String storeAddress = '',
+    String storeGmapsUrl = '',
+    String storePhone = '',
+    String businessType = '',
+    String newPassword = '',
+  }) async {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) {
+      return (ok: false, message: 'Akun tidak ditemukan.');
+    }
+    final target = _users[idx];
+    if (_currentUser?.id == target.id && tier != AccountTierPreset.admin) {
+      return (
+        ok: false,
+        message: 'Tidak dapat menurunkan role akun Admin yang sedang dipakai login.',
+      );
+    }
+
+    final cleanName = fullName.trim().isEmpty ? target.fullName : fullName.trim();
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanPhone = phone.trim();
+    final cleanAddr = address.trim();
+    final cleanStore = storeName.trim();
+    final cleanStoreAddr = storeAddress.trim();
+    final cleanGmaps = storeGmapsUrl.trim();
+    final cleanStorePhone = storePhone.trim();
+    final cleanBiz = businessType.trim();
+    final cleanPass = newPassword.trim();
+
+    if (cleanEmail.isNotEmpty && !_isValidEmail(cleanEmail)) {
+      return (ok: false, message: 'Format email tidak valid.');
+    }
+    if (cleanPass.isNotEmpty && cleanPass.length < 4) {
+      return (ok: false, message: 'Password baru minimal 4 karakter.');
+    }
+
+    final resolvedPassword = cleanPass.isNotEmpty
+        ? SecurityService.hashPassword(target.username, cleanPass)
+        : target.password;
+
+    final approver = _currentUser;
+    final approverLabel = approver != null
+        ? '${approver.fullName} (@${approver.username})'
+        : 'ADMIN GSI (@admin)';
+    final approverStore = (approver != null && approver.storeName.isNotEmpty)
+        ? approver.storeName
+        : activeBranch.name;
+
+    final now = DateTime.now();
+    final generatedMemberNo = target.memberNo ??
+        'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
+
+    String kasirUsername = target.generatedKasirUsername;
+    String kasirPassword = target.generatedKasirPassword;
+
+    AppUser updated;
+    switch (tier) {
+      case AccountTierPreset.buyer:
+        _removeGeneratedKasirOf(target);
+        updated = target.copyWith(
+          fullName: cleanName.toUpperCase(),
+          password: resolvedPassword,
+          role: UserRole.pelanggan,
+          customerLevel: PriceTier.umum,
+          isMember: false,
+          memberStatus: MemberStatus.none,
+          resellerStatus: ResellerStatus.none,
+          email: cleanEmail,
+          phone: cleanPhone,
+          address: cleanAddr,
+          storeName: cleanStore,
+          storeAddress: cleanStoreAddr,
+          storeGmapsUrl: cleanGmaps,
+          storePhone: cleanStorePhone,
+          businessType: cleanBiz,
+          generatedKasirUsername: '',
+          generatedKasirPassword: '',
+        );
+        _syncLinkedCustomer(
+          updated,
+          nama: cleanName.toUpperCase(),
+          alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
+          telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
+          priceTier: PriceTier.umum,
+        );
+      case AccountTierPreset.member:
+        _removeGeneratedKasirOf(target);
+        updated = target.copyWith(
+          fullName: cleanName.toUpperCase(),
+          password: resolvedPassword,
+          role: UserRole.pelanggan,
+          customerLevel: PriceTier.umum,
+          isMember: true,
+          memberStatus: MemberStatus.approved,
+          memberNo: generatedMemberNo,
+          memberApprovedBy: target.memberApprovedBy.isNotEmpty
+              ? target.memberApprovedBy
+              : approverLabel,
+          memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
+              ? target.memberApprovedByStore
+              : approverStore,
+          memberApprovedAt: target.memberApprovedAt ?? now,
+          resellerStatus: ResellerStatus.none,
+          email: cleanEmail,
+          phone: cleanPhone,
+          address: cleanAddr,
+          storeName: cleanStore,
+          storeAddress: cleanStoreAddr,
+          storeGmapsUrl: cleanGmaps,
+          storePhone: cleanStorePhone,
+          businessType: cleanBiz,
+          generatedKasirUsername: '',
+          generatedKasirPassword: '',
+        );
+        _syncLinkedCustomer(
+          updated,
+          nama: cleanName.toUpperCase(),
+          alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
+          telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
+          priceTier: PriceTier.umum,
+        );
+      case AccountTierPreset.reseller:
+      case AccountTierPreset.vip:
+        final finalStoreName = (cleanStore.isNotEmpty ? cleanStore : cleanName).toUpperCase();
+        if (kasirUsername.isEmpty ||
+            !_users.any((u) => u.username.toLowerCase() == kasirUsername.toLowerCase())) {
+          kasirUsername = _generateUniqueKasirUsername(finalStoreName, target.username);
+          kasirPassword = 'kasir123';
+          _users.add(
+            AppUser(
+              id: 'usr-kasir-${now.millisecondsSinceEpoch}',
+              username: kasirUsername,
+              password: SecurityService.hashPassword(kasirUsername, kasirPassword),
+              fullName: 'KASIR $finalStoreName',
+              role: UserRole.kasir,
+              defaultBranch: 'ARA-SATU',
+              storeName: finalStoreName,
+              storeAddress: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
+              storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
+              storeGmapsUrl: cleanGmaps,
+              businessType: cleanBiz,
+              phone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
+              address: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
+            ),
+          );
+        }
+        final priceTier = tier == AccountTierPreset.vip
+            ? PriceTier.khusus
+            : PriceTier.reseler;
+        updated = target.copyWith(
+          fullName: cleanName.toUpperCase(),
+          password: resolvedPassword,
+          role: UserRole.pelanggan,
+          customerLevel: priceTier,
+          isMember: true,
+          memberStatus: MemberStatus.approved,
+          memberNo: generatedMemberNo,
+          memberApprovedBy: target.memberApprovedBy.isNotEmpty
+              ? target.memberApprovedBy
+              : approverLabel,
+          memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
+              ? target.memberApprovedByStore
+              : approverStore,
+          memberApprovedAt: target.memberApprovedAt ?? now,
+          resellerStatus: ResellerStatus.approved,
+          email: cleanEmail,
+          phone: cleanPhone,
+          address: cleanAddr,
+          storeName: finalStoreName,
+          storeAddress: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
+          storeGmapsUrl: cleanGmaps,
+          storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
+          businessType: cleanBiz,
+          generatedKasirUsername: kasirUsername,
+          generatedKasirPassword: kasirPassword,
+        );
+        _syncLinkedCustomer(
+          updated,
+          nama: finalStoreName,
+          alamat: updated.storeAddress.isEmpty ? '-' : updated.storeAddress,
+          telepon: updated.storePhone.isEmpty ? '-' : updated.storePhone,
+          priceTier: priceTier,
+        );
+      case AccountTierPreset.kasir:
+        updated = target.copyWith(
+          fullName: cleanName.toUpperCase(),
+          password: resolvedPassword,
+          role: UserRole.kasir,
+          email: cleanEmail,
+          phone: cleanPhone,
+          address: cleanAddr,
+          storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : target.storeName,
+          storeAddress: cleanStoreAddr,
+          storeGmapsUrl: cleanGmaps,
+          storePhone: cleanStorePhone,
+          businessType: cleanBiz,
+        );
+      case AccountTierPreset.admin:
+        updated = target.copyWith(
+          fullName: cleanName.toUpperCase(),
+          password: resolvedPassword,
+          role: UserRole.admin,
+          email: cleanEmail,
+          phone: cleanPhone,
+          address: cleanAddr,
+          storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
+        );
+    }
+
+    // Re-find index in case _removeGeneratedKasirOf shifted indices
+    final finalIdx = _users.indexWhere((u) => u.id == target.id);
+    if (finalIdx != -1) {
+      _users[finalIdx] = updated;
+    }
+    if (_currentUser?.id == updated.id) {
+      _currentUser = updated;
+    }
+
+    _recordSecurityLog(
+      event: 'ADMIN_USER_EDIT',
+      detail: 'Admin mengubah akun @${updated.username} -> ${tier.label}',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Akun @${updated.username} berhasil diperbarui (${tier.label}).',
+    );
+  }
+
+  Future<void> adminCancelMemberStatus(String userId) async {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) return;
+    final target = _users[idx];
+    _removeGeneratedKasirOf(target);
+    final updated = target.copyWith(
+      isMember: false,
+      memberStatus: MemberStatus.none,
+      resellerStatus: ResellerStatus.none,
+      customerLevel: PriceTier.umum,
+      generatedKasirUsername: '',
+      generatedKasirPassword: '',
+    );
+    final finalIdx = _users.indexWhere((u) => u.id == userId);
+    if (finalIdx != -1) _users[finalIdx] = updated;
+    if (_currentUser?.id == userId) _currentUser = updated;
+    _syncLinkedCustomer(updated, priceTier: PriceTier.umum);
+    _recordSecurityLog(
+      event: 'MEMBER_CANCELLED',
+      detail: 'Admin membatalkan status Member @${updated.username} -> Pembeli Biasa',
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> adminCancelResellerStatus(String userId) async {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) return;
+    final target = _users[idx];
+    _removeGeneratedKasirOf(target);
+    final updated = target.copyWith(
+      customerLevel: PriceTier.umum,
+      resellerStatus: ResellerStatus.none,
+      generatedKasirUsername: '',
+      generatedKasirPassword: '',
+    );
+    final finalIdx = _users.indexWhere((u) => u.id == userId);
+    if (finalIdx != -1) _users[finalIdx] = updated;
+    if (_currentUser?.id == userId) _currentUser = updated;
+    _syncLinkedCustomer(
+      updated,
+      nama: updated.fullName,
+      priceTier: PriceTier.umum,
+    );
+    _recordSecurityLog(
+      event: 'RESELLER_CANCELLED',
+      detail: 'Admin membatalkan status Reseller @${updated.username} -> Member Aktif (akun Kasir dicabut)',
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+  }
+
   Future<void> deleteUser(String userId) async {
     if (_currentUser?.id == userId) return;
     final target = _users.where((u) => u.id == userId).toList();
-    _users.removeWhere((u) => u.id == userId);
-    if (target.isNotEmpty) {
-      _recordSecurityLog(
-        event: 'USER_DELETE',
-        detail: 'Menghapus akun ${target.first.username}',
-        severity: 'WARN',
-      );
+    if (target.isEmpty) return;
+    final deleted = target.first;
+
+    // Jika yang dihapus adalah akun Reseller, cabut juga akun Kasir buatannya
+    _removeGeneratedKasirOf(deleted);
+
+    // Jika yang dihapus adalah akun Kasir buatan Reseller, bersihkan referensinya di akun Reseller
+    if (deleted.isKasir) {
+      _users = _users
+          .map(
+            (u) => u.generatedKasirUsername.toLowerCase() ==
+                    deleted.username.toLowerCase()
+                ? u.copyWith(
+                    generatedKasirUsername: '',
+                    generatedKasirPassword: '',
+                  )
+                : u,
+          )
+          .toList();
     }
+
+    _users.removeWhere((u) => u.id == userId);
+    _recordSecurityLog(
+      event: 'USER_DELETE',
+      detail: 'Admin menghapus akun @${deleted.username} (${deleted.roleDisplay})',
+      severity: 'WARN',
+    );
     await _persist();
     notifyListeners();
   }

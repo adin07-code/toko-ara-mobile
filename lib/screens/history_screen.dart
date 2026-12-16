@@ -9,6 +9,7 @@ import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/responsive.dart';
+import '../widgets/admin_user_manager_sheet.dart';
 import '../widgets/receipt_dialog.dart';
 
 class HistoryScreen extends StatelessWidget {
@@ -850,8 +851,20 @@ class _MasterDataTab extends StatelessWidget {
               ),
             ),
             TextButton.icon(
+              icon: const Icon(Icons.manage_accounts_rounded, size: 17),
+              label: const Text('Kelola Semua'),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                builder: (_) => const AdminUserManagerSheet(),
+              ),
+            ),
+            TextButton.icon(
               icon: const Icon(Icons.person_add_outlined, size: 17),
-              label: const Text('Tambah User'),
+              label: const Text('Tambah'),
               onPressed: () => _showAddUserDialog(context),
             ),
           ],
@@ -882,19 +895,39 @@ class _MasterDataTab extends StatelessWidget {
                 '${u.username} • ${u.fullName}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Text('Role: ${u.roleDisplay} • Cabang: ${u.defaultBranch}'),
+              subtitle: Text(
+                'Role: ${u.roleDisplay}'
+                '${u.storeName.isNotEmpty ? " • Toko: ${u.storeName}" : ""}',
+              ),
               trailing: u.id == store.currentUser?.id
                   ? const Chip(
                       label: Text('Aktif', style: TextStyle(fontSize: 10)),
                       visualDensity: VisualDensity.compact,
                     )
-                  : IconButton(
-                      icon: Icon(
-                        Icons.delete_outline,
-                        color: Colors.red.shade600,
-                        size: 19,
-                      ),
-                      onPressed: () => store.deleteUser(u.id),
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit / Ubah Level',
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: AppTheme.primaryRed,
+                            size: 19,
+                          ),
+                          onPressed: () =>
+                              showAdminEditUserDialog(context, store, u),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus Akun',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: Colors.red.shade600,
+                            size: 19,
+                          ),
+                          onPressed: () =>
+                              confirmAdminDeleteUser(context, store, u),
+                        ),
+                      ],
                     ),
             ),
           ),
