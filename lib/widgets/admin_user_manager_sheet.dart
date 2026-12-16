@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/app_user.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
 
 Future<void> showAdminEditUserDialog(
   BuildContext context,
@@ -19,6 +20,9 @@ Future<void> showAdminEditUserDialog(
   final gmapsCtrl = TextEditingController(text: user.storeGmapsUrl);
   final storePhoneCtrl = TextEditingController(text: user.storePhone);
   final bizCtrl = TextEditingController(text: user.businessType);
+  final spentCtrl = TextEditingController(
+    text: user.totalSpent.toStringAsFixed(0),
+  );
   final newPassCtrl = TextEditingController();
   AccountTierPreset selectedTier = user.tierPreset;
   String? errorText;
@@ -31,9 +35,8 @@ Future<void> showAdminEditUserDialog(
     ),
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheetState) {
-        final showStoreFields = selectedTier == AccountTierPreset.reseller ||
-            selectedTier == AccountTierPreset.vip ||
-            selectedTier == AccountTierPreset.kasir;
+        final showStoreFields =
+            selectedTier == AccountTierPreset.kasirReseller;
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -194,6 +197,21 @@ Future<void> showAdminEditUserDialog(
                     ),
                   ),
                 ],
+                if (selectedTier != AccountTierPreset.admin) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: spentCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Total Belanja Akumulasi (Rp)',
+                      prefixText: 'Rp ',
+                      prefixIcon: Icon(
+                        Icons.shopping_bag_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: newPassCtrl,
@@ -238,6 +256,7 @@ Future<void> showAdminEditUserDialog(
                       storePhone: storePhoneCtrl.text,
                       businessType: bizCtrl.text,
                       newPassword: newPassCtrl.text,
+                      totalSpent: double.tryParse(spentCtrl.text),
                     );
                     if (!ctx.mounted) return;
                     if (res.ok) {
@@ -271,8 +290,7 @@ Future<void> confirmAdminDeleteUser(
     builder: (ctx) => AlertDialog(
       title: const Text('Hapus Akun Permanen?'),
       content: Text(
-        'Apakah Anda yakin ingin menghapus akun @${user.username} (${user.fullName})?'
-        '${user.generatedKasirUsername.isNotEmpty ? "\n\nAkun Kasir toko terkait (@${user.generatedKasirUsername}) juga akan ikut dihapus." : ""}',
+        'Apakah Anda yakin ingin menghapus akun @${user.username} (${user.fullName}) secara permanen?',
       ),
       actions: [
         TextButton(
@@ -311,8 +329,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
   static const _filters = [
     'SEMUA',
     'ADMIN',
-    'KASIR',
-    'RESELLER',
+    'KASIR / RESELLER',
     'MEMBER',
     'PEMBELI',
   ];
@@ -321,10 +338,8 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
     switch (_filter) {
       case 'ADMIN':
         return u.isAdmin;
-      case 'KASIR':
-        return u.isKasir;
-      case 'RESELLER':
-        return u.isPelanggan && u.isActiveReseller;
+      case 'KASIR / RESELLER':
+        return u.isKasir || u.isActiveReseller;
       case 'MEMBER':
         return u.isPelanggan && u.isMember && !u.isActiveReseller;
       case 'PEMBELI':
@@ -373,7 +388,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Ubah Reseller → Member, Member → Pembeli, edit profil/toko, batalkan status, atau hapus akun.',
+              'Ubah Kasir Reseller → Member (Biasa/Bronze/Silver/Gold/Platinum), Member → Pembeli, edit profil/toko, batalkan status, atau hapus akun.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 10),
@@ -484,14 +499,14 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                 ),
                                 if (u.email.isNotEmpty ||
                                     u.phone.isNotEmpty ||
-                                    u.generatedKasirUsername.isNotEmpty) ...[
+                                    u.totalSpent > 0) ...[
                                   const SizedBox(height: 6),
                                   Text(
                                     [
                                       if (u.email.isNotEmpty) 'Email: ${u.email}',
                                       if (u.phone.isNotEmpty) 'HP: ${u.phone}',
-                                      if (u.generatedKasirUsername.isNotEmpty)
-                                        'Akun Kasir: @${u.generatedKasirUsername}',
+                                      if (!u.isAdmin)
+                                        'Belanja: ${AppFormatters.rupiah(u.totalSpent)}',
                                     ].join(' • '),
                                     style: TextStyle(
                                       fontSize: 11.5,
@@ -525,8 +540,8 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                       ),
                                     ),
                                     if (!isSelf &&
-                                        u.isPelanggan &&
-                                        (u.isActiveReseller ||
+                                        (u.isKasir ||
+                                            u.isActiveReseller ||
                                             u.resellerStatus ==
                                                 ResellerStatus.pending))
                                       ActionChip(
@@ -536,7 +551,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                           color: Colors.orange.shade800,
                                         ),
                                         label: Text(
-                                          u.isActiveReseller
+                                          u.isKasir || u.isActiveReseller
                                               ? 'Turunkan ke Member'
                                               : 'Batalkan Reseller',
                                           style: const TextStyle(
@@ -553,7 +568,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                                 .showSnackBar(
                                               SnackBar(
                                                 content: Text(
-                                                  'Status Reseller @${u.username} diturunkan ke Member Aktif.',
+                                                  'Akun @${u.username} diturunkan dari Kasir Reseller ke Member.',
                                                 ),
                                               ),
                                             );
@@ -561,8 +576,9 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                         },
                                       ),
                                     if (!isSelf &&
-                                        u.isPelanggan &&
+                                        !u.isAdmin &&
                                         (u.isMember ||
+                                            u.isKasir ||
                                             u.memberStatus ==
                                                 MemberStatus.pending))
                                       ActionChip(
@@ -572,7 +588,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                           color: Colors.red.shade700,
                                         ),
                                         label: Text(
-                                          u.isMember
+                                          u.isMember || u.isKasir
                                               ? 'Turunkan ke Pembeli'
                                               : 'Batalkan Member',
                                           style: const TextStyle(
@@ -589,7 +605,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                                 .showSnackBar(
                                               SnackBar(
                                                 content: Text(
-                                                  'Status @${u.username} diubah menjadi Pembeli Biasa.',
+                                                  'Status @${u.username} diubah menjadi Pelanggan Biasa.',
                                                 ),
                                               ),
                                             );

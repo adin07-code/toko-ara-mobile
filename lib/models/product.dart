@@ -1,4 +1,5 @@
 import '../services/rust_pos_engine.dart';
+import 'app_user.dart';
 
 enum PriceTier {
   umum('UMUM'),
@@ -42,10 +43,63 @@ class ProductUnit {
       case PriceTier.umum:
         return hargaUmum;
       case PriceTier.reseler:
-        return hargaReseler;
+        return lowestResellerPrice;
       case PriceTier.khusus:
-        return hargaKhusus;
+        return lowestResellerPrice;
     }
+  }
+
+  /// Harga Reseller dijamin SELALU paling murah untuk setiap produk.
+  double get lowestResellerPrice {
+    final candidates = <double>[
+      if (hargaReseler > 0) hargaReseler,
+      if (hargaKhusus > 0) hargaKhusus,
+    ];
+    double best = candidates.isEmpty
+        ? hargaUmum * 0.85
+        : candidates.reduce((a, b) => a < b ? a : b);
+    if (best >= hargaUmum && hargaUmum > 0) {
+      best = ((hargaUmum * 0.85) / 50).round() * 50.0;
+    }
+    return best;
+  }
+
+  /// Harga khusus Member sesuai tingkatan (Biasa > Bronze > Silver > Gold > Platinum > Reseller).
+  double priceForMemberTier(MemberTier tier) {
+    final base = hargaUmum;
+    final reseller = lowestResellerPrice;
+    final spread = base - reseller;
+    if (spread <= 0) return base;
+
+    final double factor;
+    switch (tier) {
+      case MemberTier.biasa:
+        factor = 0.12;
+      case MemberTier.bronze:
+        factor = 0.28;
+      case MemberTier.silver:
+        factor = 0.45;
+      case MemberTier.gold:
+        factor = 0.64;
+      case MemberTier.platinum:
+        factor = 0.82;
+    }
+    final raw = base - (spread * factor);
+    final rounded = (raw / 50).round() * 50.0;
+    if (rounded <= reseller && spread >= 100) {
+      return reseller + 50;
+    }
+    return rounded.clamp(reseller, base);
+  }
+
+  double priceForAccount({
+    required bool isReseller,
+    required bool isMember,
+    required MemberTier memberTier,
+  }) {
+    if (isReseller) return lowestResellerPrice;
+    if (isMember) return priceForMemberTier(memberTier);
+    return hargaUmum;
   }
 
   ProductUnit copyWith({

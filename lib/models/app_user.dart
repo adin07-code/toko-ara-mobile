@@ -11,8 +11,43 @@ enum UserRole {
   static UserRole fromString(String? value) {
     return UserRole.values.firstWhere(
       (e) => e.name == value || e.label == value,
-      orElse: () => UserRole.kasir,
+      orElse: () => UserRole.pelanggan,
     );
+  }
+}
+
+enum MemberTier {
+  biasa('BIASA', 0),
+  bronze('BRONZE', 500000),
+  silver('SILVER', 1500000),
+  gold('GOLD', 3500000),
+  platinum('PLATINUM', 7000000);
+
+  final String label;
+  final double minSpent;
+  const MemberTier(this.label, this.minSpent);
+
+  static MemberTier fromString(String? value) {
+    return MemberTier.values.firstWhere(
+      (e) => e.name == value || e.label == value,
+      orElse: () => MemberTier.biasa,
+    );
+  }
+
+  static MemberTier fromTotalSpent(double totalSpent) {
+    if (totalSpent >= platinum.minSpent) return platinum;
+    if (totalSpent >= gold.minSpent) return gold;
+    if (totalSpent >= silver.minSpent) return silver;
+    if (totalSpent >= bronze.minSpent) return bronze;
+    return biasa;
+  }
+
+  MemberTier? get nextTier {
+    final idx = MemberTier.values.indexOf(this);
+    if (idx + 1 < MemberTier.values.length) {
+      return MemberTier.values[idx + 1];
+    }
+    return null;
   }
 }
 
@@ -35,10 +70,12 @@ enum MemberStatus {
 
 enum AccountTierPreset {
   buyer('Pembeli Biasa'),
-  member('Member Aktif'),
-  reseller('Reseller Aktif'),
-  vip('Member VIP Khusus'),
-  kasir('Kasir (Reseller)'),
+  memberBiasa('Member • Biasa'),
+  memberBronze('Member • Bronze'),
+  memberSilver('Member • Silver'),
+  memberGold('Member • Gold'),
+  memberPlatinum('Member • Platinum'),
+  kasirReseller('Kasir (Reseller Toko)'),
   admin('Admin (Developer)');
 
   final String label;
@@ -73,6 +110,8 @@ class AppUser {
   final String? linkedCustomerId;
   final bool isMember;
   final MemberStatus memberStatus;
+  final MemberTier memberTier;
+  final double totalSpent;
   final String? memberNo;
   final String memberApprovedBy;
   final String memberApprovedByStore;
@@ -103,6 +142,8 @@ class AppUser {
     this.linkedCustomerId,
     this.isMember = false,
     this.memberStatus = MemberStatus.none,
+    this.memberTier = MemberTier.biasa,
+    this.totalSpent = 0,
     this.memberNo,
     this.memberApprovedBy = '',
     this.memberApprovedByStore = '',
@@ -127,25 +168,38 @@ class AppUser {
   bool get isKasir => role == UserRole.kasir;
   bool get isPelanggan => role == UserRole.pelanggan;
   bool get isActiveReseller =>
-      customerLevel == PriceTier.reseler || customerLevel == PriceTier.khusus;
+      isKasir ||
+      resellerStatus == ResellerStatus.approved ||
+      customerLevel == PriceTier.reseler ||
+      customerLevel == PriceTier.khusus;
 
   AccountTierPreset get tierPreset {
     if (isAdmin) return AccountTierPreset.admin;
-    if (isKasir) return AccountTierPreset.kasir;
-    if (customerLevel == PriceTier.khusus) return AccountTierPreset.vip;
-    if (customerLevel == PriceTier.reseler) return AccountTierPreset.reseller;
-    if (isMember) return AccountTierPreset.member;
+    if (isKasir || isActiveReseller) return AccountTierPreset.kasirReseller;
+    if (isMember) {
+      switch (memberTier) {
+        case MemberTier.biasa:
+          return AccountTierPreset.memberBiasa;
+        case MemberTier.bronze:
+          return AccountTierPreset.memberBronze;
+        case MemberTier.silver:
+          return AccountTierPreset.memberSilver;
+        case MemberTier.gold:
+          return AccountTierPreset.memberGold;
+        case MemberTier.platinum:
+          return AccountTierPreset.memberPlatinum;
+      }
+    }
     return AccountTierPreset.buyer;
   }
 
   String get roleDisplay {
     if (isAdmin) return 'ADMIN (DEVELOPER)';
     if (isKasir) return 'KASIR (RESELLER)';
-    if (customerLevel == PriceTier.khusus) return 'MEMBER VIP KHUSUS';
-    if (customerLevel == PriceTier.reseler) return 'RESELLER AKTIF';
-    if (isMember) return 'MEMBER GSI';
+    if (isActiveReseller) return 'RESELLER AKTIF';
+    if (isMember) return 'MEMBER ${memberTier.label}';
     if (memberStatus == MemberStatus.pending) return 'MENUNGGU MEMBER';
-    return 'PEMBELI';
+    return 'PEMBELI BIASA';
   }
 
   AppUser copyWith({
@@ -159,6 +213,8 @@ class AppUser {
     String? linkedCustomerId,
     bool? isMember,
     MemberStatus? memberStatus,
+    MemberTier? memberTier,
+    double? totalSpent,
     String? memberNo,
     String? memberApprovedBy,
     String? memberApprovedByStore,
@@ -189,6 +245,8 @@ class AppUser {
       linkedCustomerId: linkedCustomerId ?? this.linkedCustomerId,
       isMember: isMember ?? this.isMember,
       memberStatus: memberStatus ?? this.memberStatus,
+      memberTier: memberTier ?? this.memberTier,
+      totalSpent: totalSpent ?? this.totalSpent,
       memberNo: memberNo ?? this.memberNo,
       memberApprovedBy: memberApprovedBy ?? this.memberApprovedBy,
       memberApprovedByStore:
@@ -224,6 +282,8 @@ class AppUser {
         'linkedCustomerId': linkedCustomerId,
         'isMember': isMember,
         'memberStatus': memberStatus.name,
+        'memberTier': memberTier.name,
+        'totalSpent': totalSpent,
         'memberNo': memberNo,
         'memberApprovedBy': memberApprovedBy,
         'memberApprovedByStore': memberApprovedByStore,
@@ -245,13 +305,18 @@ class AppUser {
       };
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
+    final role = UserRole.fromString(json['role'] as String?);
     final level = PriceTier.fromString(json['customerLevel'] as String?);
-    final defaultMember = level != PriceTier.umum;
+    final defaultMember = role == UserRole.kasir || level != PriceTier.umum;
     final resolvedIsMember = json['isMember'] as bool? ?? defaultMember;
     final resolvedMemberStatus = json['memberStatus'] != null
         ? MemberStatus.fromString(json['memberStatus'] as String?)
         : (resolvedIsMember ? MemberStatus.approved : MemberStatus.none);
-    final defaultResellerStatus = level != PriceTier.umum
+    final resolvedSpent = (json['totalSpent'] as num?)?.toDouble() ?? 0;
+    final resolvedMemberTier = json['memberTier'] != null
+        ? MemberTier.fromString(json['memberTier'] as String?)
+        : MemberTier.fromTotalSpent(resolvedSpent);
+    final defaultResellerStatus = (role == UserRole.kasir || level != PriceTier.umum)
         ? ResellerStatus.approved
         : ResellerStatus.none;
     return AppUser(
@@ -259,12 +324,14 @@ class AppUser {
       username: json['username'] as String,
       password: json['password'] as String,
       fullName: json['fullName'] as String? ?? json['username'] as String,
-      role: UserRole.fromString(json['role'] as String?),
+      role: role,
       defaultBranch: json['defaultBranch'] as String? ?? 'ARA-SATU',
       customerLevel: level,
       linkedCustomerId: json['linkedCustomerId'] as String?,
       isMember: resolvedIsMember,
       memberStatus: resolvedMemberStatus,
+      memberTier: resolvedMemberTier,
+      totalSpent: resolvedSpent,
       memberNo: json['memberNo'] as String?,
       memberApprovedBy: json['memberApprovedBy'] as String? ?? '',
       memberApprovedByStore: json['memberApprovedByStore'] as String? ?? '',

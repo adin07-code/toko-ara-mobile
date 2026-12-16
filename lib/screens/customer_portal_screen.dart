@@ -60,32 +60,39 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     }
   }
 
-  Color _levelBadgeColor(PriceTier tier) {
-    switch (tier) {
-      case PriceTier.umum:
+  Color _accountBadgeColor(AppUser user) {
+    if (user.isActiveReseller) return const Color(0xFF059669);
+    if (!user.isMember) return const Color(0xFF2563EB);
+    switch (user.memberTier) {
+      case MemberTier.biasa:
         return const Color(0xFF2563EB);
-      case PriceTier.reseler:
+      case MemberTier.bronze:
+        return const Color(0xFFB45309);
+      case MemberTier.silver:
+        return const Color(0xFF475569);
+      case MemberTier.gold:
         return const Color(0xFFD97706);
-      case PriceTier.khusus:
+      case MemberTier.platinum:
         return const Color(0xFF7C3AED);
     }
   }
 
-  String _levelDescription(AppUser user, PriceTier tier) {
-    switch (tier) {
-      case PriceTier.umum:
-        if (user.isMember) {
-          return 'Member Aktif • Bisa mengajukan jadi Reseller';
-        }
-        if (user.memberStatus == MemberStatus.pending) {
-          return 'Pengajuan Member menunggu persetujuan Admin/Kasir';
-        }
-        return 'Akun Pembeli • Ajukan Member di tab Akun';
-      case PriceTier.reseler:
-        return 'Level Reseller • Harga Khusus Mitra Warung';
-      case PriceTier.khusus:
-        return 'Level VIP Khusus • Harga Grosir Terbaik';
+  String _accountDescription(AppUser user) {
+    if (user.isActiveReseller) {
+      return 'Akun Reseller • Harga Barang Paling Murah';
     }
+    if (user.isMember) {
+      final next = user.memberTier.nextTier;
+      if (next == null) {
+        return 'Member ${user.memberTier.label} (Tertinggi) • Bisa mengajukan jadi Reseller';
+      }
+      final remain = (next.minSpent - user.totalSpent).clamp(0.0, next.minSpent);
+      return 'Member ${user.memberTier.label} • Belanja ${AppFormatters.rupiah(remain)} lagi ke ${next.label}';
+    }
+    if (user.memberStatus == MemberStatus.pending) {
+      return 'Pengajuan Member menunggu persetujuan Admin/Kasir';
+    }
+    return 'Akun Pelanggan Biasa • Ajukan Member di tab Akun untuk harga lebih hemat';
   }
 
   Future<void> _confirmLogout(BuildContext context, StoreProvider store) async {
@@ -387,7 +394,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Pengajuan Reseller wajib disetujui Admin. Isi data toko & Google Maps agar mendapatkan akun Kasir atas nama toko Anda.',
+                  'Pengajuan Reseller wajib disetujui Admin. Setelah disetujui, akun Anda otomatis berubah menjadi Akun Kasir (Reseller) bertuliskan Nama Toko Anda dengan harga barang termurah.',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
@@ -531,7 +538,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     Product product,
   ) async {
     HapticFeedback.lightImpact();
-    final tier = store.activeCustomerLevel;
     if (product.units.length == 1) {
       store.addToCart(product, unit: product.defaultUnit);
       return;
@@ -565,14 +571,13 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Pilih satuan (Harga ${tier.label}):',
+              'Pilih satuan (${store.activePriceLabel}):',
               style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 12),
             ...product.units.map((u) {
-              final levelPrice = u.priceForTier(tier);
-              final showStrike =
-                  tier != PriceTier.umum && u.hargaUmum > levelPrice;
+              final levelPrice = store.priceForCurrentAccount(u);
+              final showStrike = u.hargaUmum > levelPrice;
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
@@ -782,14 +787,13 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
     final user = store.currentUser!;
-    final tier = store.activeCustomerLevel;
     final isDark = store.isDarkMode;
-    final badgeColor = _levelBadgeColor(tier);
+    final badgeColor = _accountBadgeColor(user);
 
     final pages = [
-      _buildShopTab(context, store, user, tier, badgeColor),
+      _buildShopTab(context, store, user, badgeColor),
       _buildOrdersTab(store),
-      _buildProfileTab(context, store, user, tier, badgeColor),
+      _buildProfileTab(context, store, user, badgeColor),
     ];
 
     final isWide = Responsive.isWide(context);
@@ -1027,7 +1031,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     BuildContext context,
     StoreProvider store,
     AppUser user,
-    PriceTier tier,
     Color badgeColor,
   ) {
     final groups = [
@@ -1042,9 +1045,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       return p.namaProduk.toLowerCase().contains(_search.toLowerCase());
     }).toList();
 
-    final bannerTitle = user.isMember || tier != PriceTier.umum
-        ? 'Member Level ${tier.label}'
-        : 'Akun Pembeli (Reguler)';
+    final bannerTitle = user.isActiveReseller
+        ? 'Reseller GSI (Harga Termurah)'
+        : (user.isMember
+            ? 'Member ${user.memberTier.label} • Harga Khusus Member'
+            : 'Akun Pelanggan Biasa');
 
     return ResponsiveContainer(
       maxWidth: 1120,
@@ -1090,7 +1095,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                               ),
                             ),
                             Text(
-                              _levelDescription(user, tier),
+                              _accountDescription(user),
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: Colors.grey.shade700,
@@ -1168,8 +1173,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 itemBuilder: (_, idx) {
               final prod = filtered[idx];
               final unit = prod.defaultUnit;
-              final price = unit.priceForTier(tier);
-              final showStrike = tier != PriceTier.umum && unit.hargaUmum > price;
+              final price = store.priceForCurrentAccount(unit);
+              final showStrike = unit.hargaUmum > price;
               final qtyInCart = store.cart
                   .where((c) => c.productId == prod.id)
                   .fold<int>(0, (s, c) => s + c.qty);
@@ -1451,17 +1456,22 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     BuildContext context,
     StoreProvider store,
     AppUser user,
-    PriceTier tier,
     Color badgeColor,
   ) {
     final customer = store.activeCustomer;
     final statusBadgeLabel = user.isActiveReseller
-        ? tier.label
+        ? 'RESELLER'
         : (user.isMember
-            ? 'MEMBER'
+            ? 'MEMBER ${user.memberTier.label.toUpperCase()}'
             : (user.memberStatus == MemberStatus.pending
                 ? 'MENUNGGU'
-                : 'PEMBELI'));
+                : 'PELANGGAN'));
+    final nextTier = user.memberTier.nextTier;
+    final tierProgress = nextTier == null
+        ? 1.0
+        : ((user.totalSpent - user.memberTier.minSpent) /
+                (nextTier.minSpent - user.memberTier.minSpent))
+            .clamp(0.0, 1.0);
 
     return ResponsiveContainer(
       maxWidth: 760,
@@ -1548,7 +1558,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                _levelDescription(user, tier),
+                _accountDescription(user),
                 style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
               if (user.isMember && user.memberApprovedBy.isNotEmpty) ...[
@@ -1578,13 +1588,19 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 children: [
                   Expanded(
                     child: _CardMetric(
+                      label: 'Total Belanja',
+                      value: AppFormatters.rupiah(user.totalSpent),
+                    ),
+                  ),
+                  Expanded(
+                    child: _CardMetric(
                       label: 'Deposit Saldo',
                       value: AppFormatters.rupiah(customer.deposit),
                     ),
                   ),
                   Expanded(
                     child: _CardMetric(
-                      label: 'Tagihan / Kasbon',
+                      label: 'Kasbon',
                       value: AppFormatters.rupiah(customer.piutang),
                     ),
                   ),
@@ -1594,6 +1610,100 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         ),
         const SizedBox(height: 16),
+
+        // Member Tier Progress Card (Biasa -> Bronze -> Silver -> Gold -> Platinum)
+        if (user.isMember && !user.isActiveReseller) ...[
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: badgeColor.withValues(alpha: 0.35)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.military_tech_rounded, color: badgeColor),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tingkatan Member: ${user.memberTier.label}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14.5,
+                            color: badgeColor,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        AppFormatters.rupiah(user.totalSpent),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: tierProgress,
+                      minHeight: 8,
+                      backgroundColor: badgeColor.withValues(alpha: 0.14),
+                      valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    nextTier == null
+                        ? 'Selamat! Anda sudah di tingkat tertinggi Member Platinum. Upgrade jadi Reseller untuk harga termurah & Akun Kasir Toko.'
+                        : 'Belanja ${AppFormatters.rupiah((nextTier.minSpent - user.totalSpent).clamp(0, nextTier.minSpent))} lagi untuk naik otomatis ke Member ${nextTier.label} (min. ${AppFormatters.rupiah(nextTier.minSpent)}).',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: MemberTier.values.map((mt) {
+                      final active = mt == user.memberTier;
+                      final reached = user.memberTier.index >= mt.index;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? badgeColor
+                              : (reached
+                                  ? badgeColor.withValues(alpha: 0.14)
+                                  : Colors.grey.withValues(alpha: 0.12)),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          mt.minSpent == 0
+                              ? mt.label
+                              : '${mt.label} (${AppFormatters.compactRupiah(mt.minSpent)})',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: active
+                                ? Colors.white
+                                : (reached ? badgeColor : Colors.grey.shade600),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // STEP 1: Join Member (requires Admin/Kasir approval!)
         if (!user.isMember) ...[
@@ -1751,7 +1861,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     Text(
                       user.storeName.isNotEmpty
                           ? '${user.storeName} (${user.businessType.isEmpty ? "Mitra Toko" : user.businessType}) • ${user.storeAddress}'
-                          : 'Harga khusus ${tier.label} otomatis aktif saat Anda belanja.',
+                          : 'Harga Reseller (paling murah) otomatis aktif saat Anda belanja.',
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: Color(0xFF047857),
@@ -1919,7 +2029,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                               Text(
                                 user.resellerStatus == ResellerStatus.rejected
                                     ? 'Pengajuan sebelumnya ditolak. Perbarui data toko lalu ajukan ulang.'
-                                    : 'Sudah jadi Member! Daftar data toko Anda untuk dapat harga grosir Reseller.',
+                                    : 'Sudah jadi Member! Daftar data toko & GMaps untuk dapat harga termurah dan akun otomatis jadi Akun Kasir bertuliskan nama toko Anda.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: user.resellerStatus ==

@@ -11,6 +11,20 @@ class AppFormatters {
 
   static String rupiah(num value) => _currency.format(value);
 
+  static String compactRupiah(num value) {
+    if (value >= 1000000) {
+      final jt = value / 1000000;
+      final formatted = jt == jt.roundToDouble()
+          ? jt.toStringAsFixed(0)
+          : jt.toStringAsFixed(1).replaceAll('.', ',');
+      return '${formatted}jt';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).round()}rb';
+    }
+    return value.toStringAsFixed(0);
+  }
+
   static String number(num value) => _number.format(value);
 
   static String dateShort(DateTime date) {

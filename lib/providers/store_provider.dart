@@ -49,7 +49,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
   static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
-  static const int currentSchemaVersion = 2;
+  static const int currentSchemaVersion = 3;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -148,7 +148,43 @@ class StoreProvider extends ChangeNotifier {
   bool get isKasir => _currentUser?.isKasir ?? false;
   bool get isPelanggan => _currentUser?.isPelanggan ?? false;
   PriceTier get activeCustomerLevel =>
-      isPelanggan ? _currentUser!.customerLevel : activeCustomer.priceTier;
+      isPelanggan
+          ? _currentUser!.customerLevel
+          : (isKasir ? PriceTier.reseler : activeCustomer.priceTier);
+
+  /// Harga produk sesuai tipe akun yang sedang login.
+  /// Urutan ketat: Pelanggan Biasa > Member Biasa > Bronze > Silver > Gold > Platinum > Reseller/Kasir (Paling Murah).
+  double priceForCurrentAccount(ProductUnit unit) {
+    final user = _currentUser;
+    if (user != null) {
+      if (user.isKasir || user.isActiveReseller) {
+        return unit.lowestResellerPrice;
+      }
+      if (user.isPelanggan) {
+        return unit.priceForAccount(
+          isReseller: user.isActiveReseller,
+          isMember: user.isMember,
+          memberTier: user.memberTier,
+        );
+      }
+    }
+    return unit.priceForTier(activeCustomer.priceTier);
+  }
+
+  String get activePriceLabel {
+    final user = _currentUser;
+    if (user != null) {
+      if (user.isKasir || user.isActiveReseller) {
+        return 'Harga Reseller (Termurah)';
+      }
+      if (user.isPelanggan) {
+        return user.isMember
+            ? 'Harga Member ${user.memberTier.label}'
+            : 'Harga Pelanggan Biasa';
+      }
+    }
+    return activeCustomer.priceTier.label;
+  }
   List<Product> get products => List.unmodifiable(_products);
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Supplier> get suppliers => List.unmodifiable(_suppliers);
@@ -444,6 +480,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   void _applySnapshotMap(Map<String, dynamic> data) {
+    final loadedSchema = (data['schemaVersion'] as num?)?.toInt() ?? 1;
     _branches = _safeParseList(
       data['branches'],
       Branch.fromJson,
@@ -452,6 +489,17 @@ class StoreProvider extends ChangeNotifier {
     if (_branches.isEmpty) _branches = List.of(SeedData.branches());
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
+    if (loadedSchema < 3) {
+      // Hapus seluruh akun bawaan/demo lama selain akun admin (master)
+      const legacySeedIds = {
+        'usr-demo',
+        'usr-kasir',
+        'usr-pelanggan-umum',
+        'usr-pelanggan-reseler',
+        'usr-pelanggan-khusus',
+      };
+      _users.removeWhere((u) => legacySeedIds.contains(u.id));
+    }
     for (final seedUser in SeedData.users()) {
       final exists = _users.any(
         (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
@@ -794,8 +842,7 @@ class StoreProvider extends ChangeNotifier {
 
   void setActiveCustomer(String customerId) {
     _selectedCustomerId = customerId;
-    final tier = activeCustomer.priceTier;
-    // Automatically recalculate cart prices based on customer tier!
+    // Automatically recalculate cart prices based on account/customer tier!
     _cart = _cart.map((item) {
       final prodIndex = _products.indexWhere((p) => p.id == item.productId);
       if (prodIndex == -1) return item;
@@ -804,7 +851,7 @@ class StoreProvider extends ChangeNotifier {
         (u) => u.satuan == item.satuan,
         orElse: () => prod.defaultUnit,
       );
-      return item.copyWith(hargaSatuan: unit.priceForTier(tier));
+      return item.copyWith(hargaSatuan: priceForCurrentAccount(unit));
     }).toList();
     notifyListeners();
   }
@@ -837,7 +884,7 @@ class StoreProvider extends ChangeNotifier {
 
   void addToCart(Product product, {ProductUnit? unit, int qty = 1}) {
     final chosenUnit = unit ?? product.defaultUnit;
-    final tierPrice = chosenUnit.priceForTier(activeCustomer.priceTier);
+    final tierPrice = priceForCurrentAccount(chosenUnit);
     final existingIdx = _cart.indexWhere(
       (i) => i.productId == product.id && i.satuan == chosenUnit.satuan,
     );
@@ -882,7 +929,7 @@ class StoreProvider extends ChangeNotifier {
       barcode: newUnit.barcode,
       satuan: newUnit.satuan,
       isiPacking: newUnit.isiPacking,
-      hargaSatuan: newUnit.priceForTier(activeCustomer.priceTier),
+      hargaSatuan: priceForCurrentAccount(newUnit),
       hargaPokok: newUnit.beliBersih > 0
           ? newUnit.beliBersih
           : prod.baseCost * newUnit.isiPacking,
@@ -997,6 +1044,12 @@ class StoreProvider extends ChangeNotifier {
         }
       }
     }
+
+    // Tambah total belanja ke akun member/pembeli yang terhubung untuk kenaikan tingkatan otomatis
+    _addUserSpending(
+      customerId: customer.id,
+      amount: total,
+    );
 
     _cart.clear();
     _posTransactionDate = DateTime.now();
@@ -1433,6 +1486,8 @@ class StoreProvider extends ChangeNotifier {
   Future<CustomerOrder> submitCustomerSelfOrder() async {
     final now = DateTime.now();
     final customer = activeCustomer;
+    final orderItems = List<CartItem>.from(_cart);
+    final orderTotal = orderItems.fold<double>(0, (sum, i) => sum + i.subtotal);
     final order = CustomerOrder(
       id: 'ord-${now.millisecondsSinceEpoch}',
       orderNo: AppFormatters.generateInvoice('ORD'),
@@ -1440,15 +1495,59 @@ class StoreProvider extends ChangeNotifier {
       cabang: _selectedBranchCode,
       customerId: customer.id,
       customerName:
-          '${_currentUser?.fullName ?? customer.nama} (${activeCustomerLevel.label})',
+          '${_currentUser?.fullName ?? customer.nama} ($activePriceLabel)',
       status: 'PENDING',
-      items: List<CartItem>.from(_cart),
+      items: orderItems,
     );
     _orders.insert(0, order);
+    _addUserSpending(
+      userId: _currentUser?.id,
+      customerId: customer.id,
+      amount: orderTotal,
+    );
     _cart.clear();
     await _persist();
     notifyListeners();
     return order;
+  }
+
+  void _addUserSpending({
+    String? userId,
+    String? customerId,
+    required double amount,
+  }) {
+    if (amount <= 0) return;
+    int idx = -1;
+    if (userId != null) {
+      idx = _users.indexWhere((u) => u.id == userId);
+    }
+    if (idx == -1 && customerId != null) {
+      idx = _users.indexWhere((u) => u.linkedCustomerId == customerId);
+    }
+    if (idx == -1) return;
+    final target = _users[idx];
+    final newSpent = target.totalSpent + amount;
+    var nextTier = target.memberTier;
+    if (target.isMember) {
+      final computed = MemberTier.fromTotalSpent(newSpent);
+      if (computed.index > nextTier.index) {
+        nextTier = computed;
+        _recordSecurityLog(
+          event: 'MEMBER_TIER_UP',
+          actor: target.username.toUpperCase(),
+          detail:
+              'Naik tingkat Member ${target.memberTier.label} -> ${nextTier.label} (Total belanja Rp ${newSpent.toStringAsFixed(0)})',
+        );
+      }
+    }
+    final updated = target.copyWith(
+      totalSpent: newSpent,
+      memberTier: nextTier,
+    );
+    _users[idx] = updated;
+    if (_currentUser?.id == updated.id) {
+      _currentUser = updated;
+    }
   }
 
   Future<void> recordAttendance({
@@ -1480,7 +1579,7 @@ class StoreProvider extends ChangeNotifier {
   List<AppUser> get allMemberApplications => _users
       .where(
         (u) =>
-            u.isPelanggan &&
+            (u.isPelanggan || u.isKasir) &&
             (u.memberStatus == MemberStatus.pending ||
                 u.memberStatus == MemberStatus.approved ||
                 u.memberStatus == MemberStatus.rejected),
@@ -1494,7 +1593,7 @@ class StoreProvider extends ChangeNotifier {
   List<AppUser> get allResellerApplications => _users
       .where(
         (u) =>
-            u.isPelanggan &&
+            (u.isPelanggan || u.isKasir) &&
             (u.resellerStatus == ResellerStatus.pending ||
                 u.resellerStatus == ResellerStatus.approved ||
                 u.resellerStatus == ResellerStatus.rejected),
@@ -1674,10 +1773,14 @@ class StoreProvider extends ChangeNotifier {
     final memberNo = target.memberNo ??
         'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
 
+    final computedTier = MemberTier.fromTotalSpent(target.totalSpent);
     final updated = approve
         ? target.copyWith(
             isMember: true,
             memberStatus: MemberStatus.approved,
+            memberTier: computedTier.index > target.memberTier.index
+                ? computedTier
+                : target.memberTier,
             memberNo: memberNo,
             memberApprovedBy: approverLabel,
             memberApprovedByStore: approverStore,
@@ -1790,25 +1893,11 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
     return (
       ok: true,
-      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Menunggu persetujuan Admin untuk mendapatkan akun Kasir.',
+      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Setelah disetujui Admin, akun Anda otomatis menjadi Akun Kasir Reseller bertuliskan nama toko Anda.',
     );
   }
 
-  String _generateUniqueKasirUsername(String storeName, String fallbackUser) {
-    final raw = (storeName.trim().isNotEmpty ? storeName : fallbackUser)
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
-    final slug = raw.isEmpty ? 'toko' : (raw.length > 14 ? raw.substring(0, 14) : raw);
-    var candidate = 'kasir_$slug';
-    var counter = 2;
-    while (_users.any((u) => u.username.toLowerCase() == candidate)) {
-      candidate = 'kasir_$slug$counter';
-      counter++;
-    }
-    return candidate;
-  }
-
-  Future<({String kasirUsername, String kasirPassword})?> reviewResellerApplication({
+  Future<AppUser?> reviewResellerApplication({
     required String userId,
     required bool approve,
   }) async {
@@ -1816,53 +1905,29 @@ class StoreProvider extends ChangeNotifier {
     if (idx == -1) return null;
     final target = _users[idx];
 
-    String kasirUsername = target.generatedKasirUsername;
-    String kasirPassword = target.generatedKasirPassword;
+    final cleanStoreName = (target.storeName.isNotEmpty
+            ? target.storeName
+            : target.fullName)
+        .toUpperCase();
 
-    if (approve) {
-      final cleanStoreName = (target.storeName.isNotEmpty
-              ? target.storeName
-              : target.fullName)
-          .toUpperCase();
-
-      // Otomatis buatkan akun Kasir khusus untuk toko Reseller tersebut
-      if (kasirUsername.isEmpty ||
-          !_users.any((u) => u.username.toLowerCase() == kasirUsername.toLowerCase())) {
-        kasirUsername = _generateUniqueKasirUsername(cleanStoreName, target.username);
-        kasirPassword = 'kasir123';
-        final kasirAccount = AppUser(
-          id: 'usr-kasir-${DateTime.now().millisecondsSinceEpoch}',
-          username: kasirUsername,
-          password: SecurityService.hashPassword(kasirUsername, kasirPassword),
-          fullName: 'KASIR $cleanStoreName',
-          role: UserRole.kasir,
-          defaultBranch: 'ARA-SATU',
-          storeName: cleanStoreName,
-          storeAddress: target.storeAddress.isNotEmpty
-              ? target.storeAddress
-              : target.address,
-          storePhone: target.storePhone.isNotEmpty
-              ? target.storePhone
-              : target.phone,
-          storeGmapsUrl: target.storeGmapsUrl,
-          businessType: target.businessType,
-          phone: target.storePhone.isNotEmpty ? target.storePhone : target.phone,
-          address: target.storeAddress.isNotEmpty
-              ? target.storeAddress
-              : target.address,
-        );
-        _users.add(kasirAccount);
-      }
-    }
-
+    // Member yang disetujui jadi Reseller OTOMATIS berubah menjadi Akun Kasir (Reseller)
+    // dengan nama tokonya sendiri dan harga barang termurah.
     final updated = approve
         ? target.copyWith(
+            role: UserRole.kasir,
             isMember: true,
             memberStatus: MemberStatus.approved,
             customerLevel: PriceTier.reseler,
             resellerStatus: ResellerStatus.approved,
-            generatedKasirUsername: kasirUsername,
-            generatedKasirPassword: kasirPassword,
+            storeName: cleanStoreName,
+            storeAddress: target.storeAddress.isNotEmpty
+                ? target.storeAddress
+                : target.address,
+            storePhone: target.storePhone.isNotEmpty
+                ? target.storePhone
+                : target.phone,
+            generatedKasirUsername: target.username,
+            generatedKasirPassword: '',
           )
         : target.copyWith(resellerStatus: ResellerStatus.rejected);
 
@@ -1874,9 +1939,7 @@ class StoreProvider extends ChangeNotifier {
     if (approve) {
       _syncLinkedCustomer(
         updated,
-        nama: updated.storeName.isNotEmpty
-            ? updated.storeName.toUpperCase()
-            : updated.fullName,
+        nama: cleanStoreName,
         alamat: updated.storeAddress.isNotEmpty
             ? updated.storeAddress
             : updated.address,
@@ -1890,13 +1953,12 @@ class StoreProvider extends ChangeNotifier {
     _recordSecurityLog(
       event: approve ? 'RESELLER_APPROVED' : 'RESELLER_REJECTED',
       detail: approve
-          ? 'Menyetujui Reseller ${updated.storeName} (${updated.username}) • Akun Kasir dibuat: @$kasirUsername'
-          : 'Menolak pengajuan Reseller ${updated.storeName} (${updated.username})',
+          ? 'Menyetujui Reseller $cleanStoreName (@${updated.username}) -> Otomatis menjadi Akun Kasir Reseller'
+          : 'Menolak pengajuan Reseller ${updated.storeName} (@${updated.username})',
     );
     await _persist();
     notifyListeners();
-    if (!approve) return null;
-    return (kasirUsername: kasirUsername, kasirPassword: kasirPassword);
+    return approve ? updated : null;
   }
 
   void _replaceCurrentUser(AppUser updated) {
@@ -1940,14 +2002,23 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _removeGeneratedKasirOf(AppUser target) {
-    if (target.generatedKasirUsername.isEmpty) return;
-    _users.removeWhere(
-      (u) =>
-          u.isKasir &&
-          u.username.toLowerCase() ==
-              target.generatedKasirUsername.toLowerCase(),
-    );
+  MemberTier? _memberTierForPreset(AccountTierPreset preset) {
+    switch (preset) {
+      case AccountTierPreset.memberBiasa:
+        return MemberTier.biasa;
+      case AccountTierPreset.memberBronze:
+        return MemberTier.bronze;
+      case AccountTierPreset.memberSilver:
+        return MemberTier.silver;
+      case AccountTierPreset.memberGold:
+        return MemberTier.gold;
+      case AccountTierPreset.memberPlatinum:
+        return MemberTier.platinum;
+      case AccountTierPreset.buyer:
+      case AccountTierPreset.kasirReseller:
+      case AccountTierPreset.admin:
+        return null;
+    }
   }
 
   Future<({bool ok, String message})> adminUpdateUser({
@@ -1963,6 +2034,7 @@ class StoreProvider extends ChangeNotifier {
     String storePhone = '',
     String businessType = '',
     String newPassword = '',
+    double? totalSpent,
   }) async {
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) {
@@ -1986,6 +2058,7 @@ class StoreProvider extends ChangeNotifier {
     final cleanStorePhone = storePhone.trim();
     final cleanBiz = businessType.trim();
     final cleanPass = newPassword.trim();
+    final baseSpent = totalSpent ?? target.totalSpent;
 
     if (cleanEmail.isNotEmpty && !_isValidEmail(cleanEmail)) {
       return (ok: false, message: 'Format email tidak valid.');
@@ -2010,164 +2083,138 @@ class StoreProvider extends ChangeNotifier {
     final generatedMemberNo = target.memberNo ??
         'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
 
-    String kasirUsername = target.generatedKasirUsername;
-    String kasirPassword = target.generatedKasirPassword;
-
     AppUser updated;
-    switch (tier) {
-      case AccountTierPreset.buyer:
-        _removeGeneratedKasirOf(target);
-        updated = target.copyWith(
-          fullName: cleanName.toUpperCase(),
-          password: resolvedPassword,
-          role: UserRole.pelanggan,
-          customerLevel: PriceTier.umum,
-          isMember: false,
-          memberStatus: MemberStatus.none,
-          resellerStatus: ResellerStatus.none,
-          email: cleanEmail,
-          phone: cleanPhone,
-          address: cleanAddr,
-          storeName: cleanStore,
-          storeAddress: cleanStoreAddr,
-          storeGmapsUrl: cleanGmaps,
-          storePhone: cleanStorePhone,
-          businessType: cleanBiz,
-          generatedKasirUsername: '',
-          generatedKasirPassword: '',
-        );
-        _syncLinkedCustomer(
-          updated,
-          nama: cleanName.toUpperCase(),
-          alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
-          telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
-          priceTier: PriceTier.umum,
-        );
-      case AccountTierPreset.member:
-        _removeGeneratedKasirOf(target);
-        updated = target.copyWith(
-          fullName: cleanName.toUpperCase(),
-          password: resolvedPassword,
-          role: UserRole.pelanggan,
-          customerLevel: PriceTier.umum,
-          isMember: true,
-          memberStatus: MemberStatus.approved,
-          memberNo: generatedMemberNo,
-          memberApprovedBy: target.memberApprovedBy.isNotEmpty
-              ? target.memberApprovedBy
-              : approverLabel,
-          memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
-              ? target.memberApprovedByStore
-              : approverStore,
-          memberApprovedAt: target.memberApprovedAt ?? now,
-          resellerStatus: ResellerStatus.none,
-          email: cleanEmail,
-          phone: cleanPhone,
-          address: cleanAddr,
-          storeName: cleanStore,
-          storeAddress: cleanStoreAddr,
-          storeGmapsUrl: cleanGmaps,
-          storePhone: cleanStorePhone,
-          businessType: cleanBiz,
-          generatedKasirUsername: '',
-          generatedKasirPassword: '',
-        );
-        _syncLinkedCustomer(
-          updated,
-          nama: cleanName.toUpperCase(),
-          alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
-          telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
-          priceTier: PriceTier.umum,
-        );
-      case AccountTierPreset.reseller:
-      case AccountTierPreset.vip:
-        final finalStoreName = (cleanStore.isNotEmpty ? cleanStore : cleanName).toUpperCase();
-        if (kasirUsername.isEmpty ||
-            !_users.any((u) => u.username.toLowerCase() == kasirUsername.toLowerCase())) {
-          kasirUsername = _generateUniqueKasirUsername(finalStoreName, target.username);
-          kasirPassword = 'kasir123';
-          _users.add(
-            AppUser(
-              id: 'usr-kasir-${now.millisecondsSinceEpoch}',
-              username: kasirUsername,
-              password: SecurityService.hashPassword(kasirUsername, kasirPassword),
-              fullName: 'KASIR $finalStoreName',
-              role: UserRole.kasir,
-              defaultBranch: 'ARA-SATU',
-              storeName: finalStoreName,
-              storeAddress: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
-              storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
-              storeGmapsUrl: cleanGmaps,
-              businessType: cleanBiz,
-              phone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
-              address: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
-            ),
+    final selectedMemberTier = _memberTierForPreset(tier);
+    if (selectedMemberTier != null) {
+      final adjustedSpent = baseSpent < selectedMemberTier.minSpent
+          ? selectedMemberTier.minSpent
+          : baseSpent;
+      updated = target.copyWith(
+        fullName: cleanName.toUpperCase(),
+        password: resolvedPassword,
+        role: UserRole.pelanggan,
+        customerLevel: PriceTier.umum,
+        isMember: true,
+        memberStatus: MemberStatus.approved,
+        memberTier: selectedMemberTier,
+        totalSpent: adjustedSpent,
+        memberNo: generatedMemberNo,
+        memberApprovedBy: target.memberApprovedBy.isNotEmpty
+            ? target.memberApprovedBy
+            : approverLabel,
+        memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
+            ? target.memberApprovedByStore
+            : approverStore,
+        memberApprovedAt: target.memberApprovedAt ?? now,
+        resellerStatus: ResellerStatus.none,
+        email: cleanEmail,
+        phone: cleanPhone,
+        address: cleanAddr,
+        storeName: cleanStore,
+        storeAddress: cleanStoreAddr,
+        storeGmapsUrl: cleanGmaps,
+        storePhone: cleanStorePhone,
+        businessType: cleanBiz,
+        generatedKasirUsername: '',
+        generatedKasirPassword: '',
+      );
+      _syncLinkedCustomer(
+        updated,
+        nama: cleanName.toUpperCase(),
+        alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
+        telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
+        priceTier: PriceTier.umum,
+      );
+    } else {
+      switch (tier) {
+        case AccountTierPreset.buyer:
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.pelanggan,
+            customerLevel: PriceTier.umum,
+            isMember: false,
+            memberStatus: MemberStatus.none,
+            memberTier: MemberTier.biasa,
+            totalSpent: baseSpent,
+            resellerStatus: ResellerStatus.none,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: cleanStore,
+            storeAddress: cleanStoreAddr,
+            storeGmapsUrl: cleanGmaps,
+            storePhone: cleanStorePhone,
+            businessType: cleanBiz,
+            generatedKasirUsername: '',
+            generatedKasirPassword: '',
           );
-        }
-        final priceTier = tier == AccountTierPreset.vip
-            ? PriceTier.khusus
-            : PriceTier.reseler;
-        updated = target.copyWith(
-          fullName: cleanName.toUpperCase(),
-          password: resolvedPassword,
-          role: UserRole.pelanggan,
-          customerLevel: priceTier,
-          isMember: true,
-          memberStatus: MemberStatus.approved,
-          memberNo: generatedMemberNo,
-          memberApprovedBy: target.memberApprovedBy.isNotEmpty
-              ? target.memberApprovedBy
-              : approverLabel,
-          memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
-              ? target.memberApprovedByStore
-              : approverStore,
-          memberApprovedAt: target.memberApprovedAt ?? now,
-          resellerStatus: ResellerStatus.approved,
-          email: cleanEmail,
-          phone: cleanPhone,
-          address: cleanAddr,
-          storeName: finalStoreName,
-          storeAddress: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
-          storeGmapsUrl: cleanGmaps,
-          storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
-          businessType: cleanBiz,
-          generatedKasirUsername: kasirUsername,
-          generatedKasirPassword: kasirPassword,
-        );
-        _syncLinkedCustomer(
-          updated,
-          nama: finalStoreName,
-          alamat: updated.storeAddress.isEmpty ? '-' : updated.storeAddress,
-          telepon: updated.storePhone.isEmpty ? '-' : updated.storePhone,
-          priceTier: priceTier,
-        );
-      case AccountTierPreset.kasir:
-        updated = target.copyWith(
-          fullName: cleanName.toUpperCase(),
-          password: resolvedPassword,
-          role: UserRole.kasir,
-          email: cleanEmail,
-          phone: cleanPhone,
-          address: cleanAddr,
-          storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : target.storeName,
-          storeAddress: cleanStoreAddr,
-          storeGmapsUrl: cleanGmaps,
-          storePhone: cleanStorePhone,
-          businessType: cleanBiz,
-        );
-      case AccountTierPreset.admin:
-        updated = target.copyWith(
-          fullName: cleanName.toUpperCase(),
-          password: resolvedPassword,
-          role: UserRole.admin,
-          email: cleanEmail,
-          phone: cleanPhone,
-          address: cleanAddr,
-          storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
-        );
+          _syncLinkedCustomer(
+            updated,
+            nama: cleanName.toUpperCase(),
+            alamat: cleanAddr.isEmpty ? '-' : cleanAddr,
+            telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
+            priceTier: PriceTier.umum,
+          );
+        case AccountTierPreset.kasirReseller:
+          final finalStoreName = (cleanStore.isNotEmpty
+                  ? cleanStore
+                  : (target.storeName.isNotEmpty ? target.storeName : cleanName))
+              .toUpperCase();
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.kasir,
+            customerLevel: PriceTier.reseler,
+            isMember: true,
+            memberStatus: MemberStatus.approved,
+            totalSpent: baseSpent,
+            memberNo: generatedMemberNo,
+            memberApprovedBy: target.memberApprovedBy.isNotEmpty
+                ? target.memberApprovedBy
+                : approverLabel,
+            memberApprovedByStore: target.memberApprovedByStore.isNotEmpty
+                ? target.memberApprovedByStore
+                : approverStore,
+            memberApprovedAt: target.memberApprovedAt ?? now,
+            resellerStatus: ResellerStatus.approved,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: finalStoreName,
+            storeAddress: cleanStoreAddr.isNotEmpty ? cleanStoreAddr : cleanAddr,
+            storeGmapsUrl: cleanGmaps,
+            storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
+            businessType: cleanBiz,
+            generatedKasirUsername: target.username,
+            generatedKasirPassword: '',
+          );
+          _syncLinkedCustomer(
+            updated,
+            nama: finalStoreName,
+            alamat: updated.storeAddress.isEmpty ? '-' : updated.storeAddress,
+            telepon: updated.storePhone.isEmpty ? '-' : updated.storePhone,
+            priceTier: PriceTier.reseler,
+          );
+        case AccountTierPreset.admin:
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.admin,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
+          );
+        case AccountTierPreset.memberBiasa:
+        case AccountTierPreset.memberBronze:
+        case AccountTierPreset.memberSilver:
+        case AccountTierPreset.memberGold:
+        case AccountTierPreset.memberPlatinum:
+          updated = target;
+      }
     }
 
-    // Re-find index in case _removeGeneratedKasirOf shifted indices
     final finalIdx = _users.indexWhere((u) => u.id == target.id);
     if (finalIdx != -1) {
       _users[finalIdx] = updated;
@@ -2192,22 +2239,22 @@ class StoreProvider extends ChangeNotifier {
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     final target = _users[idx];
-    _removeGeneratedKasirOf(target);
     final updated = target.copyWith(
+      role: UserRole.pelanggan,
       isMember: false,
       memberStatus: MemberStatus.none,
+      memberTier: MemberTier.biasa,
       resellerStatus: ResellerStatus.none,
       customerLevel: PriceTier.umum,
       generatedKasirUsername: '',
       generatedKasirPassword: '',
     );
-    final finalIdx = _users.indexWhere((u) => u.id == userId);
-    if (finalIdx != -1) _users[finalIdx] = updated;
+    _users[idx] = updated;
     if (_currentUser?.id == userId) _currentUser = updated;
-    _syncLinkedCustomer(updated, priceTier: PriceTier.umum);
+    _syncLinkedCustomer(updated, nama: updated.fullName, priceTier: PriceTier.umum);
     _recordSecurityLog(
       event: 'MEMBER_CANCELLED',
-      detail: 'Admin membatalkan status Member @${updated.username} -> Pembeli Biasa',
+      detail: 'Admin membatalkan status Member @${updated.username} -> Pelanggan Biasa',
       severity: 'WARN',
     );
     await _persist();
@@ -2218,15 +2265,16 @@ class StoreProvider extends ChangeNotifier {
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     final target = _users[idx];
-    _removeGeneratedKasirOf(target);
     final updated = target.copyWith(
+      role: UserRole.pelanggan,
+      isMember: true,
+      memberStatus: MemberStatus.approved,
       customerLevel: PriceTier.umum,
       resellerStatus: ResellerStatus.none,
       generatedKasirUsername: '',
       generatedKasirPassword: '',
     );
-    final finalIdx = _users.indexWhere((u) => u.id == userId);
-    if (finalIdx != -1) _users[finalIdx] = updated;
+    _users[idx] = updated;
     if (_currentUser?.id == userId) _currentUser = updated;
     _syncLinkedCustomer(
       updated,
@@ -2235,7 +2283,7 @@ class StoreProvider extends ChangeNotifier {
     );
     _recordSecurityLog(
       event: 'RESELLER_CANCELLED',
-      detail: 'Admin membatalkan status Reseller @${updated.username} -> Member Aktif (akun Kasir dicabut)',
+      detail: 'Admin menurunkan Kasir Reseller @${updated.username} -> Member ${updated.memberTier.label}',
       severity: 'WARN',
     );
     await _persist();
@@ -2247,24 +2295,6 @@ class StoreProvider extends ChangeNotifier {
     final target = _users.where((u) => u.id == userId).toList();
     if (target.isEmpty) return;
     final deleted = target.first;
-
-    // Jika yang dihapus adalah akun Reseller, cabut juga akun Kasir buatannya
-    _removeGeneratedKasirOf(deleted);
-
-    // Jika yang dihapus adalah akun Kasir buatan Reseller, bersihkan referensinya di akun Reseller
-    if (deleted.isKasir) {
-      _users = _users
-          .map(
-            (u) => u.generatedKasirUsername.toLowerCase() ==
-                    deleted.username.toLowerCase()
-                ? u.copyWith(
-                    generatedKasirUsername: '',
-                    generatedKasirPassword: '',
-                  )
-                : u,
-          )
-          .toList();
-    }
 
     _users.removeWhere((u) => u.id == userId);
     _recordSecurityLog(

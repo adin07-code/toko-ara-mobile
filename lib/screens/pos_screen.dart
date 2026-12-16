@@ -308,7 +308,6 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
 
-    final tier = store.activeCustomer.priceTier;
     await showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -337,12 +336,12 @@ class _PosScreenState extends State<PosScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Pilih satuan yang dibeli (${tier.label}):',
+              'Pilih satuan yang dibeli (${store.activePriceLabel}):',
               style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 12),
             ...product.units.map((u) {
-              final price = u.priceForTier(tier);
+              final price = store.priceForCurrentAccount(u);
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
@@ -913,7 +912,9 @@ class _PosScreenState extends State<PosScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                '${customer.nama} (${tier.label})',
+                                store.isKasir
+                                    ? '${(store.currentUser?.storeName.isNotEmpty ?? false) ? store.currentUser!.storeName : customer.nama} (Harga Reseller)'
+                                    : '${customer.nama} (${tier.label})',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -996,7 +997,8 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                       itemBuilder: (_, idx) {
                     final prod = filtered[idx];
-                    final defaultPrice = prod.defaultUnit.priceForTier(tier);
+                    final defaultPrice =
+                        store.priceForCurrentAccount(prod.defaultUnit);
                     final qtyInCart = store.cart
                         .where((c) => c.productId == prod.id)
                         .fold<int>(0, (s, c) => s + c.qty);

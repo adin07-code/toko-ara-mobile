@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_user.dart';
 import '../models/product.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
@@ -252,12 +253,39 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 8,
                           children: [
-                            _SimplePriceItem(label: 'Umum', value: unit.hargaUmum),
-                            _SimplePriceItem(label: 'Reseller', value: unit.hargaReseler),
-                            _SimplePriceItem(label: 'Khusus', value: unit.hargaKhusus),
+                            _SimplePriceItem(
+                              label: 'Pelanggan Biasa',
+                              value: unit.hargaUmum,
+                            ),
+                            _SimplePriceItem(
+                              label: 'Member Biasa',
+                              value: unit.priceForMemberTier(MemberTier.biasa),
+                            ),
+                            _SimplePriceItem(
+                              label: 'Bronze',
+                              value: unit.priceForMemberTier(MemberTier.bronze),
+                            ),
+                            _SimplePriceItem(
+                              label: 'Silver',
+                              value: unit.priceForMemberTier(MemberTier.silver),
+                            ),
+                            _SimplePriceItem(
+                              label: 'Gold',
+                              value: unit.priceForMemberTier(MemberTier.gold),
+                            ),
+                            _SimplePriceItem(
+                              label: 'Platinum',
+                              value: unit.priceForMemberTier(MemberTier.platinum),
+                            ),
+                            _SimplePriceItem(
+                              label: 'Reseller (Termurah)',
+                              value: unit.lowestResellerPrice,
+                              highlight: true,
+                            ),
                           ],
                         ),
                       ],
@@ -421,7 +449,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     PriceTier activeTier,
   ) {
     final mainUnit = product.defaultUnit;
-    final mainPrice = mainUnit.priceForTier(activeTier);
+    final mainPrice = store.priceForCurrentAccount(mainUnit);
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -529,8 +557,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
 class _SimplePriceItem extends StatelessWidget {
   final String label;
   final double value;
+  final bool highlight;
 
-  const _SimplePriceItem({required this.label, required this.value});
+  const _SimplePriceItem({
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -539,11 +572,19 @@ class _SimplePriceItem extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+          style: TextStyle(
+            fontSize: 10.5,
+            color: highlight ? AppTheme.posGreen : Colors.grey.shade600,
+            fontWeight: highlight ? FontWeight.w800 : FontWeight.w500,
+          ),
         ),
         Text(
           AppFormatters.rupiah(value),
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 12.5,
+            color: highlight ? AppTheme.posGreen : null,
+          ),
         ),
       ],
     );

@@ -1429,7 +1429,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Persetujuan Admin mengaktifkan harga Reseller sekaligus otomatis membuatkan Akun Kasir atas nama toko Reseller.',
+                    'Persetujuan Admin otomatis mengubah akun Member menjadi Akun Kasir (Reseller) bertuliskan nama toko dengan harga barang termurah.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   const SizedBox(height: 12),
@@ -1555,7 +1555,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                      if (u.generatedKasirUsername.isNotEmpty) ...[
+                                      if (isApproved) ...[
                                         const SizedBox(height: 6),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
@@ -1568,7 +1568,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                 BorderRadius.circular(8),
                                           ),
                                           child: Text(
-                                            'Akun Kasir Toko: @${u.generatedKasirUsername} • Pass awal: ${u.generatedKasirPassword}',
+                                            'Akun Kasir Reseller Aktif • @${u.username} • Toko: ${u.storeName}',
                                             style: const TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w800,
@@ -1624,7 +1624,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                 ),
                                                 label: const Text('Setujui'),
                                                 onPressed: () async {
-                                                  final created = await st
+                                                  final approved = await st
                                                       .reviewResellerApplication(
                                                     userId: u.id,
                                                     approve: true,
@@ -1635,9 +1635,9 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                     ).showSnackBar(
                                                       SnackBar(
                                                         content: Text(
-                                                          created != null
-                                                              ? '${u.storeName} aktif! Akun Kasir: ${created.kasirUsername} (Pass: ${created.kasirPassword})'
-                                                              : '${u.storeName} resmi aktif sebagai Reseller!',
+                                                          approved != null
+                                                              ? '${approved.storeName} disetujui! Akun @${approved.username} otomatis berubah menjadi Akun Kasir Reseller.'
+                                                              : '${u.storeName} resmi aktif sebagai Kasir Reseller!',
                                                         ),
                                                       ),
                                                     );
