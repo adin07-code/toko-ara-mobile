@@ -133,7 +133,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Nama Lengkap',
-                      hintText: 'Contoh: Budi Santoso',
                       prefixIcon: Icon(
                         Icons.badge_outlined,
                         color: AppTheme.primaryRed,
@@ -148,7 +147,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'No. HP / WhatsApp',
-                      hintText: 'Contoh: 081234567890',
                       prefixIcon: Icon(
                         Icons.phone_outlined,
                         color: AppTheme.primaryRed,
@@ -162,7 +160,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       labelText: 'Alamat Lengkap',
-                      hintText: 'Contoh: Jl. Siliwangi No. 10, Tasikmalaya',
                       prefixIcon: Icon(
                         Icons.location_on_outlined,
                         color: AppTheme.primaryRed,

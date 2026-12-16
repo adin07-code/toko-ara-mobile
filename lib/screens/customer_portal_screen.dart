@@ -275,7 +275,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'Nama Toko / Warung',
-                    hintText: 'Contoh: Warung Maju Jaya',
                     prefixIcon: Icon(
                       Icons.storefront_outlined,
                       color: AppTheme.primaryRed,
@@ -308,7 +307,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'Alamat Lengkap Toko',
-                    hintText: 'Contoh: Jl. Pasar Cikurubuk No. 14',
                     prefixIcon: Icon(
                       Icons.location_on_outlined,
                       color: AppTheme.primaryRed,
@@ -323,7 +321,6 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: 'No. HP / WhatsApp Toko',
-                    hintText: 'Contoh: 085212345678',
                     prefixIcon: Icon(
                       Icons.phone_outlined,
                       color: AppTheme.primaryRed,

@@ -1018,7 +1018,6 @@ class TransactionsMenuScreen extends StatelessWidget {
                 controller: noteCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Catatan Shift (opsional)',
-                  hintText: 'Contoh: Shift pagi / serah terima kas',
                 ),
               ),
               const SizedBox(height: 12),
