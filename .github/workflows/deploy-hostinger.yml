@@ -1,4 +1,4 @@
-name: Build & Deploy GSI POS to Hostinger
+name: Build & Verify GSI POS (Web & APK)
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build_and_deploy:
-    name: Test, Build Web & APK, Deploy Hostinger
+  build_and_verify:
+    name: Analyze, Test, Build Web & APK
     runs-on: ubuntu-latest
 
     steps:
@@ -36,7 +36,7 @@ jobs:
           flutter test
 
       - name: Build Flutter Web (Release)
-        run: flutter build web --release --base-href "/"
+        run: flutter build web --release --base-href "/gsi/"
 
       - name: Build Android APK (Release)
         run: flutter build apk --release
@@ -46,40 +46,3 @@ jobs:
         with:
           name: GSI-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Assemble Hostinger Deploy Package
-        run: |
-          mkdir -p hostinger_dist/downloads
-          cp -r build/web/* hostinger_dist/
-          cp hostinger_public/.htaccess hostinger_dist/.htaccess
-          cp hostinger_public/download.html hostinger_dist/download.html
-          cp -r hostinger_backend/api hostinger_dist/api
-          cp build/app/outputs/flutter-apk/app-release.apk hostinger_dist/downloads/GSI-v1.4.1-release.apk
-
-      - name: Check Hostinger FTP credentials
-        id: check_ftp
-        env:
-          FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          FTP_USER: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          FTP_PASS: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-        run: |
-          if [ -n "$FTP_SERVER" ] && [ -n "$FTP_USER" ] && [ -n "$FTP_PASS" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Hostinger FTP secrets belum diisi; lewati langkah deploy FTP."
-          fi
-
-      - name: Deploy to Hostinger (adinnugraha.site/gsi) via FTP
-        if: steps.check_ftp.outputs.ready == 'true'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
-          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
-          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
-          local-dir: ./hostinger_dist/
-          server-dir: ${{ secrets.HOSTINGER_FTP_DIR || '/' }}
-          exclude: |
-            **/.git*
-            api/config.php
-            api/storage/**
