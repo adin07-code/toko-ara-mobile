@@ -399,7 +399,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
           Expanded(
             child: filtered.isEmpty
-                ? const Center(child: Text('Barang tidak ditemukan'))
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        store.products.isEmpty
+                            ? 'Belum ada barang di database.\nTekan "+ Tambah Barang" untuk mulai menambahkan produk.'
+                            : 'Barang tidak ditemukan',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  )
                 : LayoutBuilder(
                     builder: (_, constraints) {
                       final wideGrid = constraints.maxWidth >= 720;

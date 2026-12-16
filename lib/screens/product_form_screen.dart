@@ -70,7 +70,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   bool _jasa = false;
 
   late Set<String> _selectedBranches;
-  String _supplier = 'PT ABC PRESIDENT INDONESIA';
+  String _supplier = 'SUPPLIER UMUM';
   String _gudangDo = 'GSI PUSAT';
   String _coa = '1-1400 Persediaan Barang';
   String _produkGroup = 'SEMBAKO';
@@ -97,7 +97,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _selectedBranches = Set<String>.from(
       p?.cabangList ?? ['GSI PUSAT'],
     );
-    _supplier = p?.supplier ?? 'PT ABC PRESIDENT INDONESIA';
+    _supplier = p?.supplier ?? 'SUPPLIER UMUM';
     _gudangDo = p?.gudangDo ?? 'GSI PUSAT';
     _coa = p?.coa ?? '1-1400 Persediaan Barang';
     _produkGroup = p?.produkGroup ?? 'SEMBAKO';

@@ -81,7 +81,17 @@ class _PosScreenState extends State<PosScreen> {
               style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 12),
-            ...store.customers.map((c) {
+            if (store.customers.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'Belum ada data pembeli terdaftar. Transaksi otomatis menggunakan Pelanggan Umum.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey),
+                ),
+              )
+            else
+              ...store.customers.map((c) {
               final active = c.id == store.activeCustomer.id;
               return ListTile(
                 shape: RoundedRectangleBorder(
@@ -975,10 +985,16 @@ class _PosScreenState extends State<PosScreen> {
         // Responsive Product Tap Grid (2 cols HP, 3 cols Tablet, 4 cols Laptop)
         Expanded(
           child: filtered.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Barang tidak ditemukan',
-                    style: TextStyle(color: Colors.grey, fontSize: 14),
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      store.products.isEmpty
+                          ? 'Belum ada barang di database.\nTambahkan barang terlebih dahulu di menu Barang.'
+                          : 'Barang tidak ditemukan',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.grey, fontSize: 14),
+                    ),
                   ),
                 )
               : LayoutBuilder(

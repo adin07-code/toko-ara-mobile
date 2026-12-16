@@ -49,7 +49,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
   static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
-  static const int currentSchemaVersion = 4;
+  static const int currentSchemaVersion = 5;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -133,7 +133,7 @@ class StoreProvider extends ChangeNotifier {
   String _dashboardBranchFilter = 'SEMUA CABANG';
   String _operatorName = 'ADMIN';
   String _selectedSalesName = 'UMUM';
-  String _selectedCustomerId = 'cust-a';
+  String _selectedCustomerId = '';
   DateTime _posTransactionDate = DateTime.now();
   List<CartItem> _cart = [];
 
@@ -203,15 +203,29 @@ class StoreProvider extends ChangeNotifier {
   DateTime get posTransactionDate => _posTransactionDate;
   List<CartItem> get cart => List.unmodifiable(_cart);
 
-  Branch get activeBranch => _branches.firstWhere(
-        (b) => b.code == _selectedBranchCode,
-        orElse: () => _branches.first,
-      );
+  static const Customer _fallbackWalkInCustomer = Customer(
+    id: 'cust-umum',
+    kode: 'UMUM',
+    nama: 'PELANGGAN UMUM',
+    alamat: '-',
+    telepon: '-',
+    priceTier: PriceTier.umum,
+  );
 
-  Customer get activeCustomer => _customers.firstWhere(
-        (c) => c.id == _selectedCustomerId,
-        orElse: () => _customers.first,
-      );
+  Branch get activeBranch => _branches.isEmpty
+      ? SeedData.branches().first
+      : _branches.firstWhere(
+          (b) => b.code == _selectedBranchCode,
+          orElse: () => _branches.first,
+        );
+
+  Customer get activeCustomer {
+    if (_customers.isEmpty) return _fallbackWalkInCustomer;
+    return _customers.firstWhere(
+      (c) => c.id == _selectedCustomerId,
+      orElse: () => _customers.first,
+    );
+  }
 
   double get cartTotal => _cart.fold(0, (sum, i) => sum + i.subtotal);
   double get cartTotalCost => _cart.fold(0, (sum, i) => sum + i.totalCost);
@@ -481,32 +495,55 @@ class StoreProvider extends ChangeNotifier {
 
   void _applySnapshotMap(Map<String, dynamic> data) {
     final loadedSchema = (data['schemaVersion'] as num?)?.toInt() ?? 1;
+
+    // Migrasi v5: bersihkan seluruh database demo lama, sisakan HANYA akun admin (master)
+    if (loadedSchema < 5) {
+      final oldUsers = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
+      final existingAdmin = oldUsers.where(
+        (u) => u.id == 'usr-admin' || u.username.toLowerCase() == 'admin',
+      );
+      _branches = List.of(SeedData.branches());
+      _users = existingAdmin.isNotEmpty
+          ? [existingAdmin.first.copyWith(defaultBranch: 'GSI PUSAT', storeName: 'GSI PUSAT')]
+          : List.of(SeedData.users());
+      _migrateUserPasswordsToSha256();
+      _attendance = [];
+      _securityLogs = [
+        SecurityLogEntry(
+          id: 'sec-clean-v5',
+          timestamp: DateTime.now(),
+          event: 'DB_CLEAN_INIT',
+          actor: 'SYSTEM',
+          detail: 'Database dibersihkan (v$currentSchemaVersion) — hanya menyisakan akun Admin (Master)',
+        ),
+      ];
+      _products = [];
+      _customers = [];
+      _suppliers = [];
+      _sales = [];
+      _purchases = [];
+      _returns = [];
+      _opnames = [];
+      _movements = [];
+      _debtPayments = [];
+      _orders = [];
+      _selectedBranchCode = 'GSI PUSAT';
+      _dashboardBranchFilter = 'SEMUA CABANG';
+      _selectedCustomerId = '';
+      _operatorName = 'ADMIN';
+      return;
+    }
+
     _branches = _safeParseList(
       data['branches'],
       Branch.fromJson,
       SeedData.branches(),
     );
-    if (loadedSchema < 4) {
-      // Hapus seluruh cabang/gudang demo lama (TOKO ARA 1/2, CEMARA INDAH, GUDANG ARA, dll)
-      _branches = List.of(SeedData.branches());
-      _selectedBranchCode = 'GSI PUSAT';
-      _dashboardBranchFilter = 'SEMUA CABANG';
-    } else if (_branches.isEmpty) {
+    if (_branches.isEmpty) {
       _branches = List.of(SeedData.branches());
     }
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
-    if (loadedSchema < 3) {
-      // Hapus seluruh akun bawaan/demo lama selain akun admin (master)
-      const legacySeedIds = {
-        'usr-demo',
-        'usr-kasir',
-        'usr-pelanggan-umum',
-        'usr-pelanggan-reseler',
-        'usr-pelanggan-khusus',
-      };
-      _users.removeWhere((u) => legacySeedIds.contains(u.id));
-    }
     for (final seedUser in SeedData.users()) {
       final exists = _users.any(
         (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
@@ -530,29 +567,17 @@ class StoreProvider extends ChangeNotifier {
     _products = _safeParseList(
       data['products'],
       Product.fromJson,
-      SeedData.products(),
+      const [],
     );
-    if (loadedSchema < 4) {
-      _products = _products
-          .map(
-            (p) => p.copyWith(
-              cabangList: const ['GSI PUSAT'],
-              gudangDo: 'GSI PUSAT',
-            ),
-          )
-          .toList();
-    }
     _customers = _safeParseList(
       data['customers'],
       Customer.fromJson,
-      SeedData.customers(),
+      const [],
     );
-    if (_customers.isEmpty) _customers = List.of(SeedData.customers());
-
     _suppliers = _safeParseList(
       data['suppliers'],
       Supplier.fromJson,
-      SeedData.suppliers(),
+      const [],
     );
     _sales = _safeParseList(data['sales'], SaleTransaction.fromJson, const []);
     _purchases = _safeParseList(
@@ -581,19 +606,7 @@ class StoreProvider extends ChangeNotifier {
       const [],
     );
     _orders = _safeParseList(data['orders'], CustomerOrder.fromJson, const []);
-    const legacyBranchCodes = {
-      'ARA-SATU',
-      'ARA-DUA',
-      'CEMARA INDAH',
-      'GUDANG ARA',
-      'GUDANG CEMARA SATU',
-      'GUDANG CEMARA DUA',
-    };
-    final loadedBranch = data['selectedBranchCode'] as String? ?? 'GSI PUSAT';
-    _selectedBranchCode =
-        (loadedSchema < 4 || legacyBranchCodes.contains(loadedBranch))
-            ? 'GSI PUSAT'
-            : loadedBranch;
+    _selectedBranchCode = data['selectedBranchCode'] as String? ?? 'GSI PUSAT';
     _operatorName = data['operatorName'] as String? ?? 'ADMIN';
   }
 
@@ -644,7 +657,7 @@ class StoreProvider extends ChangeNotifier {
     _orders = List.of(SeedData.initialOrders());
     _selectedBranchCode = 'GSI PUSAT';
     _dashboardBranchFilter = 'SEMUA CABANG';
-    _selectedCustomerId = 'cust-a';
+    _selectedCustomerId = '';
     _selectedSalesName = 'UMUM';
     _posTransactionDate = DateTime.now();
     _cart = [];

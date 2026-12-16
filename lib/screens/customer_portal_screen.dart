@@ -1158,7 +1158,20 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         ),
         Expanded(
-          child: LayoutBuilder(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      store.products.isEmpty
+                          ? 'Belum ada produk di katalog GSI saat ini.'
+                          : 'Produk tidak ditemukan.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.grey, fontSize: 14),
+                    ),
+                  ),
+                )
+              : LayoutBuilder(
             builder: (_, constraints) {
               final cols = Responsive.productGridColumns(constraints.maxWidth);
               return GridView.builder(

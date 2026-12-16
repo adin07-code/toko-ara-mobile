@@ -687,9 +687,9 @@ class _MasterDataTab extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset ke Data Demo?'),
+        title: const Text('Kosongkan Database?'),
         content: const Text(
-          'Tindakan ini akan mengganti data transaksi saat ini dengan data demo awal. Pastikan Anda sudah Backup terlebih dahulu.',
+          'Tindakan ini akan menghapus seluruh data (barang, transaksi, customer, supplier, dan akun lain) serta hanya menyisakan akun Admin (Master). Pastikan Anda sudah Backup jika diperlukan.',
         ),
         actions: [
           TextButton(
@@ -698,7 +698,7 @@ class _MasterDataTab extends StatelessWidget {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Reset'),
+            child: const Text('Ya, Kosongkan'),
           ),
         ],
       ),
@@ -707,7 +707,7 @@ class _MasterDataTab extends StatelessWidget {
       await store.resetDemoData();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Data demo berhasil dikembalikan ke awal')),
+          const SnackBar(content: Text('Database dikosongkan — hanya menyisakan akun Admin')),
         );
       }
     }
@@ -1009,8 +1009,8 @@ class _MasterDataTab extends StatelessWidget {
             foregroundColor: Colors.red.shade700,
             side: BorderSide(color: Colors.red.shade200),
           ),
-          icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset Data Demo ke Awal'),
+          icon: const Icon(Icons.delete_forever_outlined),
+          label: const Text('Kosongkan Database (Sisakan Admin)'),
           onPressed: () => _confirmResetDemo(context),
         ),
       ],

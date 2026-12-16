@@ -196,7 +196,16 @@ class TransactionsMenuScreen extends StatelessWidget {
   }
 
   Future<void> _openPurchaseSheet(BuildContext context, StoreProvider store) async {
-    if (store.products.isEmpty || store.suppliers.isEmpty) return;
+    if (store.products.isEmpty || store.suppliers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tambahkan data Barang (menu Barang) dan Supplier (menu Riwayat -> Master) terlebih dahulu.',
+          ),
+        ),
+      );
+      return;
+    }
     Supplier selectedSupplier = store.suppliers.first;
     Product selectedProduct = store.products.first;
     ProductUnit selectedUnit = selectedProduct.defaultUnit;
@@ -387,18 +396,24 @@ class TransactionsMenuScreen extends StatelessWidget {
     StoreProvider store,
     String type,
   ) async {
-    if (store.products.isEmpty) return;
+    if (store.products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada data barang. Tambahkan barang terlebih dahulu.')),
+      );
+      return;
+    }
     Product selectedProduct = store.products.first;
     ProductUnit selectedUnit = selectedProduct.defaultUnit;
-    String partner = type == 'PENJUALAN'
-        ? store.customers.first.nama
-        : store.suppliers.first.nama;
+    final partnerList = type == 'PENJUALAN'
+        ? (store.customers.isEmpty
+            ? ['PELANGGAN UMUM']
+            : store.customers.map((c) => c.nama).toList())
+        : (store.suppliers.isEmpty
+            ? ['SUPPLIER UMUM']
+            : store.suppliers.map((s) => s.nama).toList());
+    String partner = partnerList.first;
     final qtyCtrl = TextEditingController(text: '1');
     final reasonCtrl = TextEditingController(text: 'Kemasan rusak / kadaluarsa');
-
-    final partnerList = type == 'PENJUALAN'
-        ? store.customers.map((c) => c.nama).toList()
-        : store.suppliers.map((s) => s.nama).toList();
 
     await showModalBottomSheet<void>(
       context: context,
@@ -510,7 +525,12 @@ class TransactionsMenuScreen extends StatelessWidget {
   }
 
   Future<void> _openStockOpnameSheet(BuildContext context, StoreProvider store) async {
-    if (store.products.isEmpty) return;
+    if (store.products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada data barang untuk dicek stok fisiknya.')),
+      );
+      return;
+    }
     Product selected = store.products.first;
     final actualCtrl = TextEditingController(text: selected.stockBase.toString());
     final noteCtrl = TextEditingController(text: 'Penyesuaian stok opname berkala');
@@ -802,7 +822,16 @@ class TransactionsMenuScreen extends StatelessWidget {
   }
 
   Future<void> _openCreateOrderSheet(BuildContext context, StoreProvider store) async {
-    if (store.customers.isEmpty || store.products.isEmpty) return;
+    if (store.customers.isEmpty || store.products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tambahkan data Barang dan Customer terlebih dahulu sebelum membuat pesanan.',
+          ),
+        ),
+      );
+      return;
+    }
     Customer customer = store.customers.length > 1 ? store.customers[1] : store.customers.first;
     Product product = store.products.first;
     ProductUnit unit = product.defaultUnit;
