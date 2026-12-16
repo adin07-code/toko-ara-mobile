@@ -14,7 +14,7 @@ class SyncResult {
 }
 
 class SyncService {
-  static const String defaultApiBaseUrl = 'https://adinnugraha.site/toko-ara/api';
+  static const String defaultApiBaseUrl = 'https://adinnugraha.site/gsi/api';
   static const String defaultApiKey = 'GSI-TOKO-ARA-2026-KEY';
   static const Duration _timeout = Duration(seconds: 12);
 

@@ -369,7 +369,7 @@ class _HomeShellState extends State<HomeShell> {
               },
             ),
             IconButton(
-              tooltip: 'Sinkronisasi Cloud (adinnugraha.site/toko-ara/api)',
+              tooltip: 'Sinkronisasi Cloud (adinnugraha.site/gsi/api)',
               icon: Icon(
                 store.autoSync ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
                 color: store.autoSync ? const Color(0xFF86EFAC) : Colors.white,

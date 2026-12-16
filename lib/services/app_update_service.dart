@@ -31,7 +31,7 @@ class AppUpdateService {
       MethodChannel('com.gsipos.toko_ara_mobile/updater');
 
   static const String updateManifestUrl =
-      'https://adinnugraha.site/toko-ara/app_update.json';
+      'https://adinnugraha.site/gsi/app_update.json';
 
   static Future<void> setScreenSecure(bool enabled) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
@@ -42,16 +42,16 @@ class AppUpdateService {
 
   static Future<({String versionName, int versionCode})> getLocalVersion() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return (versionName: '1.4.0', versionCode: 8);
+      return (versionName: '1.4.1', versionCode: 9);
     }
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
       return (
-        versionName: res?['versionName'] as String? ?? '1.4.0',
-        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 8,
+        versionName: res?['versionName'] as String? ?? '1.4.1',
+        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 9,
       );
     } catch (_) {
-      return (versionName: '1.4.0', versionCode: 8);
+      return (versionName: '1.4.1', versionCode: 9);
     }
   }
 

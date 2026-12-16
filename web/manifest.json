@@ -1,9 +1,9 @@
 {
-    "id": "/toko-ara/",
+    "id": "/gsi/",
     "name": "GSI — Griya Sarana Informatika",
     "short_name": "GSI",
-    "start_url": "/toko-ara/",
-    "scope": "/toko-ara/",
+    "start_url": "/gsi/",
+    "scope": "/gsi/",
     "display": "standalone",
     "background_color": "#DC2626",
     "theme_color": "#DC2626",
