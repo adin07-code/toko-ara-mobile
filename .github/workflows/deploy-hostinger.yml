@@ -55,8 +55,22 @@ jobs:
           cp -r hostinger_backend/api hostinger_dist/api
           cp build/app/outputs/flutter-apk/app-release.apk hostinger_dist/downloads/TokoAraPOS-v1.0.0-release.apk
 
+      - name: Check Hostinger FTP credentials
+        id: check_ftp
+        env:
+          FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
+          FTP_USER: ${{ secrets.HOSTINGER_FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+        run: |
+          if [ -n "$FTP_SERVER" ] && [ -n "$FTP_USER" ] && [ -n "$FTP_PASS" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Hostinger FTP secrets belum diisi; lewati langkah deploy FTP."
+          fi
+
       - name: Deploy to Hostinger (toko.adinnugraha.site) via FTP
-        if: ${{ secrets.HOSTINGER_FTP_SERVER != '' && secrets.HOSTINGER_FTP_USERNAME != '' && secrets.HOSTINGER_FTP_PASSWORD != '' }}
+        if: steps.check_ftp.outputs.ready == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.HOSTINGER_FTP_SERVER }}
