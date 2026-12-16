@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/app_user.dart';
@@ -68,11 +69,19 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: Colors.red.shade700,
           onTap: () => _openPayablesSheet(context, store),
         ),
+      _MenuAction(
+        title: 'Pengajuan Member',
+        subtitle:
+            '${store.pendingMemberApplications.length} pengajuan menunggu persetujuan',
+        icon: Icons.card_membership_rounded,
+        color: const Color(0xFF2563EB),
+        onTap: () => _openMemberReviewSheet(context, store),
+      ),
       if (isAdmin)
         _MenuAction(
           title: 'Pengajuan Reseller',
           subtitle:
-              '${store.pendingResellerApplications.length} pengajuan menunggu persetujuan',
+              '${store.pendingResellerApplications.length} pengajuan menunggu persetujuan Admin',
           icon: Icons.storefront_rounded,
           color: Colors.amber.shade800,
           onTap: () => _openResellerReviewSheet(context, store),
@@ -1106,6 +1115,217 @@ class TransactionsMenuScreen extends StatelessWidget {
       ),
     );
   }
+  Future<void> _openMemberReviewSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          final apps = st.allMemberApplications;
+          final approverInfo = st.currentUser != null
+              ? '${st.currentUser!.fullName} (@${st.currentUser!.username})'
+                  '${st.currentUser!.storeName.isNotEmpty ? " • ${st.currentUser!.storeName}" : ""}'
+              : 'ADMIN';
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            maxChildSize: 0.92,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Persetujuan Pengajuan Member',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Persetujuan akan dicatat atas nama: $approverInfo',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: apps.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada pengajuan Member.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: apps.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, idx) {
+                              final u = apps[idx];
+                              final isPending =
+                                  u.memberStatus == MemberStatus.pending;
+                              final isApproved =
+                                  u.memberStatus == MemberStatus.approved;
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${u.fullName} (@${u.username})',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              u.memberStatus.label,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                color: isApproved
+                                                    ? const Color(0xFF047857)
+                                                    : (isPending
+                                                        ? Colors.amber.shade900
+                                                        : AppTheme.primaryRed),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${u.memberNo != null ? "No. Member: ${u.memberNo}\n" : ""}'
+                                        '${u.email.isNotEmpty ? "Email: ${u.email}\n" : ""}'
+                                        'Alamat: ${u.address.isEmpty ? "-" : u.address}\n'
+                                        'No. HP: ${u.phone.isEmpty ? "-" : u.phone}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade700,
+                                        ),
+                                      ),
+                                      if (u.memberApprovedBy.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF2563EB)
+                                                .withValues(alpha: 0.08),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            '${isApproved ? "Disetujui" : "Diproses"} oleh: ${u.memberApprovedBy}'
+                                            '${u.memberApprovedByStore.isNotEmpty ? " • Toko: ${u.memberApprovedByStore}" : ""}',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF1D4ED8),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      if (isPending) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                onPressed: () async {
+                                                  await st
+                                                      .reviewMemberApplication(
+                                                    userId: u.id,
+                                                    approve: false,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Pengajuan Member ${u.fullName} ditolak.',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                                child: const Text('Tolak'),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: ElevatedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 18,
+                                                ),
+                                                label: const Text('Setujui'),
+                                                onPressed: () async {
+                                                  await st
+                                                      .reviewMemberApplication(
+                                                    userId: u.id,
+                                                    approve: true,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Member ${u.fullName} disetujui ($approverInfo)!',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openResellerReviewSheet(
     BuildContext context,
     StoreProvider store,
@@ -1145,7 +1365,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Setujui pengajuan member agar harga grosir Reseller otomatis aktif di akun mereka.',
+                    'Persetujuan Admin mengaktifkan harga Reseller sekaligus otomatis membuatkan Akun Kasir atas nama toko Reseller.',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   const SizedBox(height: 12),
@@ -1218,12 +1438,81 @@ class TransactionsMenuScreen extends StatelessWidget {
                                         'Usaha: ${u.businessType.isEmpty ? "-" : u.businessType}\n'
                                         '${u.email.isNotEmpty ? "Email: ${u.email}\n" : ""}'
                                         'Alamat: ${u.storeAddress.isEmpty ? u.address : u.storeAddress}\n'
+                                        'GMaps: ${u.storeGmapsUrl.isEmpty ? "-" : u.storeGmapsUrl}\n'
                                         'No. HP: ${u.storePhone.isEmpty ? u.phone : u.storePhone}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: Colors.grey.shade700,
                                         ),
                                       ),
+                                      if (u.storeGmapsUrl.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: TextButton.icon(
+                                            style: TextButton.styleFrom(
+                                              padding: EdgeInsets.zero,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.map_outlined,
+                                              size: 16,
+                                            ),
+                                            label: const Text(
+                                              'Salin Link Google Maps',
+                                              style: TextStyle(fontSize: 12),
+                                            ),
+                                            onPressed: () {
+                                              Clipboard.setData(
+                                                ClipboardData(
+                                                  text: u.storeGmapsUrl,
+                                                ),
+                                              );
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Link Google Maps disalin!',
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                      if (u.memberApprovedBy.isNotEmpty)
+                                        Text(
+                                          'Member disetujui oleh: ${u.memberApprovedBy}'
+                                          '${u.memberApprovedByStore.isNotEmpty ? " (${u.memberApprovedByStore})" : ""}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.blue.shade800,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      if (u.generatedKasirUsername.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFECFDF5),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            'Akun Kasir Toko: @${u.generatedKasirUsername} • Pass awal: ${u.generatedKasirPassword}',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF065F46),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                       if (u.resellerNote.isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         Text(
@@ -1271,7 +1560,7 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                 ),
                                                 label: const Text('Setujui'),
                                                 onPressed: () async {
-                                                  await st
+                                                  final created = await st
                                                       .reviewResellerApplication(
                                                     userId: u.id,
                                                     approve: true,
@@ -1282,7 +1571,9 @@ class TransactionsMenuScreen extends StatelessWidget {
                                                     ).showSnackBar(
                                                       SnackBar(
                                                         content: Text(
-                                                          '${u.storeName} resmi aktif sebagai Reseller!',
+                                                          created != null
+                                                              ? '${u.storeName} aktif! Akun Kasir: ${created.kasirUsername} (Pass: ${created.kasirPassword})'
+                                                              : '${u.storeName} resmi aktif sebagai Reseller!',
                                                         ),
                                                       ),
                                                     );

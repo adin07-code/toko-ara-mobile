@@ -421,7 +421,10 @@ class _HomeShellState extends State<HomeShell> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${store.activeBranch.name} • ${store.operatorName} (${store.currentUser?.role.label ?? "ADMIN"})',
+                      store.isKasir &&
+                              (store.currentUser?.storeName.isNotEmpty ?? false)
+                          ? '${store.currentUser!.storeName} • ${store.currentUser!.fullName} (KASIR)'
+                          : '${store.activeBranch.name} • ${store.operatorName} (${store.currentUser?.role.label ?? "ADMIN"})',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: Colors.white70),
                     ),

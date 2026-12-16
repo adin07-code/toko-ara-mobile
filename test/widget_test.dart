@@ -88,7 +88,7 @@ void main() {
     expect(find.text('Total Aset Stok'), findsOneWidget);
   });
 
-  test('Buyer Register -> Join Member -> Apply Reseller -> Admin Approval flow', () async {
+  test('Buyer Register -> Member Approval by Kasir -> Reseller with GMaps -> Auto Kasir Account', () async {
     final store = StoreProvider();
     await store.init();
 
@@ -97,7 +97,7 @@ void main() {
       fullName: 'Budi Santoso',
       email: 'budi@gmail.com',
       phone: '081234567890',
-      address: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+      address: 'Jl. HZ Mustofa No. 12',
       username: 'budi',
       password: 'budi123',
     );
@@ -107,33 +107,52 @@ void main() {
     expect(store.currentUser!.email, 'budi@gmail.com');
     expect(store.currentUser!.isMember, isFalse);
 
+    final budiId = store.currentUser!.id;
+
     // Update email test
     final emailUpd = await store.updateCurrentUserEmail('budi.toko@gmail.com');
     expect(emailUpd.ok, isTrue);
     expect(store.currentUser!.email, 'budi.toko@gmail.com');
 
-    // Cannot apply reseller before becoming Member
+    // Cannot apply reseller before Member is approved
     final earlyReseller = await store.submitResellerApplication(
       storeName: 'Warung Budi',
       storeAddress: 'Jl. HZ Mustofa No. 12',
+      storeGmapsUrl: 'https://maps.google.com/?q=Warung+Budi',
       storePhone: '081234567890',
       businessType: 'Warung Sembako',
     );
     expect(earlyReseller.ok, isFalse);
 
-    // 2. Activate Membership inside buyer account
-    final memberRes = await store.activateMembership(
+    // 2. Buyer requests Membership -> status is PENDING (must be approved by Admin/Kasir)
+    final memberReq = await store.requestMembership(
+      email: 'budi.toko@gmail.com',
       phone: '081234567890',
-      address: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+      address: 'Jl. HZ Mustofa No. 12',
     );
-    expect(memberRes.ok, isTrue);
-    expect(store.currentUser!.isMember, isTrue);
-    expect(store.currentUser!.memberNo, isNotNull);
+    expect(memberReq.ok, isTrue);
+    expect(store.currentUser!.isMember, isFalse);
+    expect(store.currentUser!.memberStatus, MemberStatus.pending);
+    expect(store.pendingMemberApplications.length, 1);
 
-    // 3. Submit Reseller application (nama toko, alamat, jenis usaha, no WA)
+    // 3. Kasir approves Member -> records which Kasir account & store approved it!
+    await store.logout();
+    expect(await store.login(username: 'kasir', password: 'kasir'), isTrue);
+    await store.reviewMemberApplication(userId: budiId, approve: true);
+
+    await store.logout();
+    expect(await store.login(username: 'budi', password: 'budi123'), isTrue);
+    expect(store.currentUser!.isMember, isTrue);
+    expect(store.currentUser!.memberStatus, MemberStatus.approved);
+    expect(store.currentUser!.memberNo, isNotNull);
+    expect(store.currentUser!.memberApprovedBy, contains('@kasir'));
+    expect(store.currentUser!.memberApprovedByStore, 'GSI 1');
+
+    // 4. Submit Reseller application (must include GMaps URL + store name)
     final applyRes = await store.submitResellerApplication(
       storeName: 'Warung Budi Makmur',
-      storeAddress: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+      storeAddress: 'Jl. HZ Mustofa No. 12',
+      storeGmapsUrl: 'https://maps.google.com/?q=-7.327,108.220',
       storePhone: '081234567890',
       businessType: 'Warung Sembako',
       note: 'Belanja rutin mingguan',
@@ -142,12 +161,53 @@ void main() {
     expect(store.currentUser!.resellerStatus, ResellerStatus.pending);
     expect(store.pendingResellerApplications.length, 1);
 
-    // 4. Admin approves reseller -> buyer level upgrades to RESELER
-    final budiId = store.currentUser!.id;
-    await store.reviewResellerApplication(userId: budiId, approve: true);
-    expect(store.currentUser!.customerLevel, PriceTier.reseler);
-    expect(store.currentUser!.resellerStatus, ResellerStatus.approved);
-    expect(store.activeCustomer.priceTier, PriceTier.reseler);
+    // 5. Admin approves Reseller -> automatically generates Kasir account carrying Reseller's store name!
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    final createdKasir = await store.reviewResellerApplication(
+      userId: budiId,
+      approve: true,
+    );
+    expect(createdKasir, isNotNull);
+    expect(createdKasir!.kasirUsername.startsWith('kasir_'), isTrue);
+
+    // 6. Login with the newly generated Reseller Kasir account -> verify store name & member approval attribution!
+    await store.logout();
+    expect(
+      await store.login(
+        username: createdKasir.kasirUsername,
+        password: createdKasir.kasirPassword,
+      ),
+      isTrue,
+    );
+    expect(store.isKasir, isTrue);
+    expect(store.currentUser!.storeName, 'WARUNG BUDI MAKMUR');
+
+    // Register buyer #2 (Siti) -> request member -> Reseller's Kasir approves -> Siti records Reseller's Store!
+    await store.logout();
+    final regSiti = await store.registerBuyer(
+      fullName: 'Siti Aminah',
+      email: 'siti@gmail.com',
+      phone: '081999888777',
+      address: 'Cirebon',
+      username: 'siti',
+      password: 'siti123',
+    );
+    expect(regSiti.ok, isTrue);
+    final sitiId = store.currentUser!.id;
+    await store.requestMembership(phone: '081999888777', address: 'Cirebon');
+
+    await store.logout();
+    await store.login(
+      username: createdKasir.kasirUsername,
+      password: createdKasir.kasirPassword,
+    );
+    await store.reviewMemberApplication(userId: sitiId, approve: true);
+
+    final siti = store.users.firstWhere((u) => u.id == sitiId);
+    expect(siti.isMember, isTrue);
+    expect(siti.memberApprovedBy, contains(createdKasir.kasirUsername));
+    expect(siti.memberApprovedByStore, 'WARUNG BUDI MAKMUR');
   });
 
   test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {

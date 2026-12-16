@@ -16,6 +16,23 @@ enum UserRole {
   }
 }
 
+enum MemberStatus {
+  none('BELUM MENDAFTAR'),
+  pending('MENUNGGU PERSETUJUAN'),
+  approved('MEMBER AKTIF'),
+  rejected('DITOLAK');
+
+  final String label;
+  const MemberStatus(this.label);
+
+  static MemberStatus fromString(String? value) {
+    return MemberStatus.values.firstWhere(
+      (e) => e.name == value || e.label == value,
+      orElse: () => MemberStatus.none,
+    );
+  }
+}
+
 enum ResellerStatus {
   none('BELUM MENGAJUKAN'),
   pending('MENUNGGU PERSETUJUAN'),
@@ -43,7 +60,12 @@ class AppUser {
   final PriceTier customerLevel;
   final String? linkedCustomerId;
   final bool isMember;
+  final MemberStatus memberStatus;
   final String? memberNo;
+  final String memberApprovedBy;
+  final String memberApprovedByStore;
+  final DateTime? memberAppliedAt;
+  final DateTime? memberApprovedAt;
   final String email;
   final String phone;
   final String address;
@@ -51,9 +73,12 @@ class AppUser {
   final String storeName;
   final String storeAddress;
   final String storePhone;
+  final String storeGmapsUrl;
   final String businessType;
   final String resellerNote;
   final DateTime? resellerAppliedAt;
+  final String generatedKasirUsername;
+  final String generatedKasirPassword;
 
   const AppUser({
     required this.id,
@@ -65,7 +90,12 @@ class AppUser {
     this.customerLevel = PriceTier.umum,
     this.linkedCustomerId,
     this.isMember = false,
+    this.memberStatus = MemberStatus.none,
     this.memberNo,
+    this.memberApprovedBy = '',
+    this.memberApprovedByStore = '',
+    this.memberAppliedAt,
+    this.memberApprovedAt,
     this.email = '',
     this.phone = '',
     this.address = '',
@@ -73,9 +103,12 @@ class AppUser {
     this.storeName = '',
     this.storeAddress = '',
     this.storePhone = '',
+    this.storeGmapsUrl = '',
     this.businessType = '',
     this.resellerNote = '',
     this.resellerAppliedAt,
+    this.generatedKasirUsername = '',
+    this.generatedKasirPassword = '',
   });
 
   bool get isAdmin => role == UserRole.admin;
@@ -89,6 +122,7 @@ class AppUser {
     if (customerLevel == PriceTier.khusus) return 'MEMBER VIP KHUSUS';
     if (customerLevel == PriceTier.reseler) return 'RESELLER AKTIF';
     if (isMember) return 'MEMBER GSI';
+    if (memberStatus == MemberStatus.pending) return 'MENUNGGU MEMBER';
     return 'PEMBELI';
   }
 
@@ -102,7 +136,12 @@ class AppUser {
     PriceTier? customerLevel,
     String? linkedCustomerId,
     bool? isMember,
+    MemberStatus? memberStatus,
     String? memberNo,
+    String? memberApprovedBy,
+    String? memberApprovedByStore,
+    DateTime? memberAppliedAt,
+    DateTime? memberApprovedAt,
     String? email,
     String? phone,
     String? address,
@@ -110,9 +149,12 @@ class AppUser {
     String? storeName,
     String? storeAddress,
     String? storePhone,
+    String? storeGmapsUrl,
     String? businessType,
     String? resellerNote,
     DateTime? resellerAppliedAt,
+    String? generatedKasirUsername,
+    String? generatedKasirPassword,
   }) {
     return AppUser(
       id: id ?? this.id,
@@ -124,7 +166,13 @@ class AppUser {
       customerLevel: customerLevel ?? this.customerLevel,
       linkedCustomerId: linkedCustomerId ?? this.linkedCustomerId,
       isMember: isMember ?? this.isMember,
+      memberStatus: memberStatus ?? this.memberStatus,
       memberNo: memberNo ?? this.memberNo,
+      memberApprovedBy: memberApprovedBy ?? this.memberApprovedBy,
+      memberApprovedByStore:
+          memberApprovedByStore ?? this.memberApprovedByStore,
+      memberAppliedAt: memberAppliedAt ?? this.memberAppliedAt,
+      memberApprovedAt: memberApprovedAt ?? this.memberApprovedAt,
       email: email ?? this.email,
       phone: phone ?? this.phone,
       address: address ?? this.address,
@@ -132,9 +180,14 @@ class AppUser {
       storeName: storeName ?? this.storeName,
       storeAddress: storeAddress ?? this.storeAddress,
       storePhone: storePhone ?? this.storePhone,
+      storeGmapsUrl: storeGmapsUrl ?? this.storeGmapsUrl,
       businessType: businessType ?? this.businessType,
       resellerNote: resellerNote ?? this.resellerNote,
       resellerAppliedAt: resellerAppliedAt ?? this.resellerAppliedAt,
+      generatedKasirUsername:
+          generatedKasirUsername ?? this.generatedKasirUsername,
+      generatedKasirPassword:
+          generatedKasirPassword ?? this.generatedKasirPassword,
     );
   }
 
@@ -148,7 +201,12 @@ class AppUser {
         'customerLevel': customerLevel.name,
         'linkedCustomerId': linkedCustomerId,
         'isMember': isMember,
+        'memberStatus': memberStatus.name,
         'memberNo': memberNo,
+        'memberApprovedBy': memberApprovedBy,
+        'memberApprovedByStore': memberApprovedByStore,
+        'memberAppliedAt': memberAppliedAt?.toIso8601String(),
+        'memberApprovedAt': memberApprovedAt?.toIso8601String(),
         'email': email,
         'phone': phone,
         'address': address,
@@ -156,14 +214,21 @@ class AppUser {
         'storeName': storeName,
         'storeAddress': storeAddress,
         'storePhone': storePhone,
+        'storeGmapsUrl': storeGmapsUrl,
         'businessType': businessType,
         'resellerNote': resellerNote,
         'resellerAppliedAt': resellerAppliedAt?.toIso8601String(),
+        'generatedKasirUsername': generatedKasirUsername,
+        'generatedKasirPassword': generatedKasirPassword,
       };
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final level = PriceTier.fromString(json['customerLevel'] as String?);
     final defaultMember = level != PriceTier.umum;
+    final resolvedIsMember = json['isMember'] as bool? ?? defaultMember;
+    final resolvedMemberStatus = json['memberStatus'] != null
+        ? MemberStatus.fromString(json['memberStatus'] as String?)
+        : (resolvedIsMember ? MemberStatus.approved : MemberStatus.none);
     final defaultResellerStatus = level != PriceTier.umum
         ? ResellerStatus.approved
         : ResellerStatus.none;
@@ -176,8 +241,17 @@ class AppUser {
       defaultBranch: json['defaultBranch'] as String? ?? 'ARA-SATU',
       customerLevel: level,
       linkedCustomerId: json['linkedCustomerId'] as String?,
-      isMember: json['isMember'] as bool? ?? defaultMember,
+      isMember: resolvedIsMember,
+      memberStatus: resolvedMemberStatus,
       memberNo: json['memberNo'] as String?,
+      memberApprovedBy: json['memberApprovedBy'] as String? ?? '',
+      memberApprovedByStore: json['memberApprovedByStore'] as String? ?? '',
+      memberAppliedAt: json['memberAppliedAt'] != null
+          ? DateTime.tryParse(json['memberAppliedAt'] as String)
+          : null,
+      memberApprovedAt: json['memberApprovedAt'] != null
+          ? DateTime.tryParse(json['memberApprovedAt'] as String)
+          : null,
       email: json['email'] as String? ?? '',
       phone: json['phone'] as String? ?? '',
       address: json['address'] as String? ?? '',
@@ -187,11 +261,14 @@ class AppUser {
       storeName: json['storeName'] as String? ?? '',
       storeAddress: json['storeAddress'] as String? ?? '',
       storePhone: json['storePhone'] as String? ?? '',
+      storeGmapsUrl: json['storeGmapsUrl'] as String? ?? '',
       businessType: json['businessType'] as String? ?? '',
       resellerNote: json['resellerNote'] as String? ?? '',
       resellerAppliedAt: json['resellerAppliedAt'] != null
           ? DateTime.tryParse(json['resellerAppliedAt'] as String)
           : null,
+      generatedKasirUsername: json['generatedKasirUsername'] as String? ?? '',
+      generatedKasirPassword: json['generatedKasirPassword'] as String? ?? '',
     );
   }
 }

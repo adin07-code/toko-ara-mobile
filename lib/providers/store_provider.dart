@@ -1473,6 +1473,20 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<AppUser> get pendingMemberApplications => _users
+      .where((u) => u.isPelanggan && u.memberStatus == MemberStatus.pending)
+      .toList();
+
+  List<AppUser> get allMemberApplications => _users
+      .where(
+        (u) =>
+            u.isPelanggan &&
+            (u.memberStatus == MemberStatus.pending ||
+                u.memberStatus == MemberStatus.approved ||
+                u.memberStatus == MemberStatus.rejected),
+      )
+      .toList();
+
   List<AppUser> get pendingResellerApplications => _users
       .where((u) => u.isPelanggan && u.resellerStatus == ResellerStatus.pending)
       .toList();
@@ -1591,7 +1605,7 @@ class StoreProvider extends ChangeNotifier {
     );
   }
 
-  Future<({bool ok, String message})> activateMembership({
+  Future<({bool ok, String message})> requestMembership({
     String? email,
     required String phone,
     required String address,
@@ -1600,23 +1614,22 @@ class StoreProvider extends ChangeNotifier {
     if (user == null || !user.isPelanggan) {
       return (ok: false, message: 'Hanya akun pembeli yang dapat mendaftar Member.');
     }
+    if (user.isMember && user.memberStatus == MemberStatus.approved) {
+      return (ok: false, message: 'Akun Anda sudah aktif sebagai Member GSI.');
+    }
     final cleanEmail = (email ?? user.email).trim().toLowerCase();
     final cleanPhone = phone.trim();
     final cleanAddr = address.trim();
     if (cleanPhone.isEmpty || cleanAddr.isEmpty) {
-      return (ok: false, message: 'No. HP dan Alamat wajib diisi untuk kartu Member.');
+      return (ok: false, message: 'No. HP dan Alamat wajib diisi untuk pengajuan Member.');
     }
     if (cleanEmail.isNotEmpty && !_isValidEmail(cleanEmail)) {
       return (ok: false, message: 'Format email tidak valid.');
     }
 
-    final now = DateTime.now();
-    final memberNo = user.memberNo ??
-        'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
-
     final updated = user.copyWith(
-      isMember: true,
-      memberNo: memberNo,
+      memberStatus: MemberStatus.pending,
+      memberAppliedAt: DateTime.now(),
       email: cleanEmail,
       phone: cleanPhone,
       address: cleanAddr,
@@ -1630,16 +1643,66 @@ class StoreProvider extends ChangeNotifier {
     );
 
     _recordSecurityLog(
-      event: 'MEMBER_JOIN',
+      event: 'MEMBER_APPLY',
       actor: updated.username.toUpperCase(),
-      detail: 'Aktivasi Member GSI ($memberNo)',
+      detail: 'Mengajukan pendaftaran Member GSI (menunggu persetujuan Admin/Kasir)',
     );
     await _persist();
     notifyListeners();
     return (
       ok: true,
-      message: 'Selamat! Anda resmi menjadi Member GSI ($memberNo).',
+      message: 'Pengajuan Member berhasil dikirim! Menunggu persetujuan Admin atau Kasir.',
     );
+  }
+
+  Future<void> reviewMemberApplication({
+    required String userId,
+    required bool approve,
+  }) async {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) return;
+    final target = _users[idx];
+    final approver = _currentUser;
+    final approverLabel = approver != null
+        ? '${approver.fullName} (@${approver.username})'
+        : 'ADMIN GSI (@admin)';
+    final approverStore = (approver != null && approver.storeName.isNotEmpty)
+        ? approver.storeName
+        : activeBranch.name;
+
+    final now = DateTime.now();
+    final memberNo = target.memberNo ??
+        'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
+
+    final updated = approve
+        ? target.copyWith(
+            isMember: true,
+            memberStatus: MemberStatus.approved,
+            memberNo: memberNo,
+            memberApprovedBy: approverLabel,
+            memberApprovedByStore: approverStore,
+            memberApprovedAt: now,
+          )
+        : target.copyWith(
+            isMember: false,
+            memberStatus: MemberStatus.rejected,
+            memberApprovedBy: approverLabel,
+            memberApprovedByStore: approverStore,
+          );
+
+    _users[idx] = updated;
+    if (_currentUser?.id == updated.id) {
+      _currentUser = updated;
+    }
+
+    _recordSecurityLog(
+      event: approve ? 'MEMBER_APPROVED' : 'MEMBER_REJECTED',
+      detail: approve
+          ? 'Menyetujui Member ${updated.fullName} ($memberNo) oleh $approverLabel • Toko: $approverStore'
+          : 'Menolak pengajuan Member ${updated.fullName} oleh $approverLabel • Toko: $approverStore',
+    );
+    await _persist();
+    notifyListeners();
   }
 
   Future<({bool ok, String message})> updateCurrentUserEmail(
@@ -1678,6 +1741,7 @@ class StoreProvider extends ChangeNotifier {
   Future<({bool ok, String message})> submitResellerApplication({
     required String storeName,
     required String storeAddress,
+    required String storeGmapsUrl,
     required String storePhone,
     required String businessType,
     String note = '',
@@ -1686,21 +1750,22 @@ class StoreProvider extends ChangeNotifier {
     if (user == null || !user.isPelanggan) {
       return (ok: false, message: 'Akun tidak valid.');
     }
-    if (!user.isMember) {
+    if (!user.isMember || user.memberStatus != MemberStatus.approved) {
       return (
         ok: false,
-        message: 'Silakan daftar menjadi Member terlebih dahulu sebelum mengajukan Reseller.',
+        message: 'Pengajuan Member Anda harus disetujui Admin/Kasir terlebih dahulu sebelum mengajukan Reseller.',
       );
     }
     final cleanStore = storeName.trim();
     final cleanAddr = storeAddress.trim();
+    final cleanGmaps = storeGmapsUrl.trim();
     final cleanPhone = storePhone.trim();
     final cleanType = businessType.trim().isEmpty ? 'Warung Sembako' : businessType.trim();
 
-    if (cleanStore.isEmpty || cleanAddr.isEmpty || cleanPhone.isEmpty) {
+    if (cleanStore.isEmpty || cleanAddr.isEmpty || cleanGmaps.isEmpty || cleanPhone.isEmpty) {
       return (
         ok: false,
-        message: 'Nama Toko, Alamat Toko, dan No. HP/WA Toko wajib diisi.',
+        message: 'Nama Toko, Alamat Toko, Link Google Maps (GMaps), dan No. HP/WA Toko wajib diisi.',
       );
     }
 
@@ -1708,6 +1773,7 @@ class StoreProvider extends ChangeNotifier {
       resellerStatus: ResellerStatus.pending,
       storeName: cleanStore,
       storeAddress: cleanAddr,
+      storeGmapsUrl: cleanGmaps,
       storePhone: cleanPhone,
       businessType: cleanType,
       resellerNote: note.trim(),
@@ -1718,28 +1784,85 @@ class StoreProvider extends ChangeNotifier {
     _recordSecurityLog(
       event: 'RESELLER_APPLY',
       actor: updated.username.toUpperCase(),
-      detail: 'Pengajuan Reseller: $cleanStore ($cleanType) - $cleanAddr',
+      detail: 'Pengajuan Reseller: $cleanStore ($cleanType) • GMaps: $cleanGmaps',
     );
     await _persist();
     notifyListeners();
     return (
       ok: true,
-      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Menunggu persetujuan Admin.',
+      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Menunggu persetujuan Admin untuk mendapatkan akun Kasir.',
     );
   }
 
-  Future<void> reviewResellerApplication({
+  String _generateUniqueKasirUsername(String storeName, String fallbackUser) {
+    final raw = (storeName.trim().isNotEmpty ? storeName : fallbackUser)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final slug = raw.isEmpty ? 'toko' : (raw.length > 14 ? raw.substring(0, 14) : raw);
+    var candidate = 'kasir_$slug';
+    var counter = 2;
+    while (_users.any((u) => u.username.toLowerCase() == candidate)) {
+      candidate = 'kasir_$slug$counter';
+      counter++;
+    }
+    return candidate;
+  }
+
+  Future<({String kasirUsername, String kasirPassword})?> reviewResellerApplication({
     required String userId,
     required bool approve,
   }) async {
     final idx = _users.indexWhere((u) => u.id == userId);
-    if (idx == -1) return;
+    if (idx == -1) return null;
     final target = _users[idx];
+
+    String kasirUsername = target.generatedKasirUsername;
+    String kasirPassword = target.generatedKasirPassword;
+
+    if (approve) {
+      final cleanStoreName = (target.storeName.isNotEmpty
+              ? target.storeName
+              : target.fullName)
+          .toUpperCase();
+
+      // Otomatis buatkan akun Kasir khusus untuk toko Reseller tersebut
+      if (kasirUsername.isEmpty ||
+          !_users.any((u) => u.username.toLowerCase() == kasirUsername.toLowerCase())) {
+        kasirUsername = _generateUniqueKasirUsername(cleanStoreName, target.username);
+        kasirPassword = 'kasir123';
+        final kasirAccount = AppUser(
+          id: 'usr-kasir-${DateTime.now().millisecondsSinceEpoch}',
+          username: kasirUsername,
+          password: SecurityService.hashPassword(kasirUsername, kasirPassword),
+          fullName: 'KASIR $cleanStoreName',
+          role: UserRole.kasir,
+          defaultBranch: 'ARA-SATU',
+          storeName: cleanStoreName,
+          storeAddress: target.storeAddress.isNotEmpty
+              ? target.storeAddress
+              : target.address,
+          storePhone: target.storePhone.isNotEmpty
+              ? target.storePhone
+              : target.phone,
+          storeGmapsUrl: target.storeGmapsUrl,
+          businessType: target.businessType,
+          phone: target.storePhone.isNotEmpty ? target.storePhone : target.phone,
+          address: target.storeAddress.isNotEmpty
+              ? target.storeAddress
+              : target.address,
+        );
+        _users.add(kasirAccount);
+      }
+    }
+
     final updated = approve
         ? target.copyWith(
             isMember: true,
+            memberStatus: MemberStatus.approved,
             customerLevel: PriceTier.reseler,
             resellerStatus: ResellerStatus.approved,
+            generatedKasirUsername: kasirUsername,
+            generatedKasirPassword: kasirPassword,
           )
         : target.copyWith(resellerStatus: ResellerStatus.rejected);
 
@@ -1767,11 +1890,13 @@ class StoreProvider extends ChangeNotifier {
     _recordSecurityLog(
       event: approve ? 'RESELLER_APPROVED' : 'RESELLER_REJECTED',
       detail: approve
-          ? 'Menyetujui Reseller ${updated.storeName} (${updated.username})'
+          ? 'Menyetujui Reseller ${updated.storeName} (${updated.username}) • Akun Kasir dibuat: @$kasirUsername'
           : 'Menolak pengajuan Reseller ${updated.storeName} (${updated.username})',
     );
     await _persist();
     notifyListeners();
+    if (!approve) return null;
+    return (kasirUsername: kasirUsername, kasirPassword: kasirPassword);
   }
 
   void _replaceCurrentUser(AppUser updated) {

@@ -74,9 +74,13 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   String _levelDescription(AppUser user, PriceTier tier) {
     switch (tier) {
       case PriceTier.umum:
-        return user.isMember
-            ? 'Member Aktif • Bisa mengajukan jadi Reseller'
-            : 'Akun Pembeli • Daftar Member di tab Akun';
+        if (user.isMember) {
+          return 'Member Aktif • Bisa mengajukan jadi Reseller';
+        }
+        if (user.memberStatus == MemberStatus.pending) {
+          return 'Pengajuan Member menunggu persetujuan Admin/Kasir';
+        }
+        return 'Akun Pembeli • Ajukan Member di tab Akun';
       case PriceTier.reseler:
         return 'Level Reseller • Harga Khusus Mitra Warung';
       case PriceTier.khusus:
@@ -162,12 +166,12 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  'Daftar Jadi Member GSI',
+                  'Ajukan Daftar Member GSI',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Lengkapi data berikut untuk mengaktifkan Kartu Member Digital dan membuka fitur pengajuan Reseller.',
+                  'Lengkapi data berikut. Pendaftaran Member akan ditinjau & disetujui oleh Admin atau Kasir.',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
@@ -223,13 +227,13 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   key: const Key('member_confirm_button'),
-                  icon: const Icon(Icons.verified_rounded),
-                  label: const Text('Aktifkan Member Sekarang'),
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('Kirim Pengajuan Member'),
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   onPressed: () async {
-                    final res = await store.activateMembership(
+                    final res = await store.requestMembership(
                       email: emailCtrl.text,
                       phone: phoneCtrl.text,
                       address: addressCtrl.text,
@@ -337,6 +341,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     final storeAddrCtrl = TextEditingController(
       text: user.storeAddress.isNotEmpty ? user.storeAddress : user.address,
     );
+    final storeGmapsCtrl = TextEditingController(text: user.storeGmapsUrl);
     final storePhoneCtrl = TextEditingController(
       text: user.storePhone.isNotEmpty ? user.storePhone : user.phone,
     );
@@ -382,7 +387,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Isi data toko/usaha Anda untuk mendaftar sebagai Reseller GSI dan menikmati harga khusus grosir.',
+                  'Pengajuan Reseller wajib disetujui Admin. Isi data toko & Google Maps agar mendapatkan akun Kasir atas nama toko Anda.',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
@@ -426,6 +431,20 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     labelText: 'Alamat Lengkap Toko',
                     prefixIcon: Icon(
                       Icons.location_on_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('reseller_store_gmaps_field'),
+                  controller: storeGmapsCtrl,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Link / Lokasi Google Maps (GMaps)',
+                    prefixIcon: Icon(
+                      Icons.map_outlined,
                       color: AppTheme.primaryRed,
                     ),
                   ),
@@ -480,6 +499,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     final res = await store.submitResellerApplication(
                       storeName: storeNameCtrl.text,
                       storeAddress: storeAddrCtrl.text,
+                      storeGmapsUrl: storeGmapsCtrl.text,
                       storePhone: storePhoneCtrl.text,
                       businessType: selectedType,
                       note: noteCtrl.text,
@@ -1437,7 +1457,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     final customer = store.activeCustomer;
     final statusBadgeLabel = user.isActiveReseller
         ? tier.label
-        : (user.isMember ? 'MEMBER' : 'PEMBELI');
+        : (user.isMember
+            ? 'MEMBER'
+            : (user.memberStatus == MemberStatus.pending
+                ? 'MENUNGGU'
+                : 'PEMBELI'));
 
     return ResponsiveContainer(
       maxWidth: 760,
@@ -1485,7 +1509,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                           ),
                         ),
                         Text(
-                          user.memberNo ?? 'GSI 1 • Tasikmalaya',
+                          user.memberNo ?? 'Griya Sarana Informatika',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
@@ -1527,6 +1551,28 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 _levelDescription(user, tier),
                 style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
+              if (user.isMember && user.memberApprovedBy.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Disetujui oleh: ${user.memberApprovedBy}'
+                    '${user.memberApprovedByStore.isNotEmpty ? " • Toko: ${user.memberApprovedByStore}" : ""}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               Row(
                 children: [
@@ -1549,70 +1595,126 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         ),
         const SizedBox(height: 16),
 
-        // STEP 1: Join Member (shown when not yet a member)
+        // STEP 1: Join Member (requires Admin/Kasir approval!)
         if (!user.isMember) ...[
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: AppTheme.primaryRed.withValues(alpha: 0.35),
+          if (user.memberStatus == MemberStatus.pending)
+            Card(
+              color: const Color(0xFFFFFBEB),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFF59E0B)),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryRed.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.hourglass_top_rounded,
+                          color: Color(0xFFD97706),
                         ),
-                        child: const Icon(
-                          Icons.card_membership_rounded,
-                          color: AppTheme.primaryRed,
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Pengajuan Member Menunggu Persetujuan',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14.5,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Pengajuan Member Anda sedang ditinjau oleh Admin atau Kasir. Setelah disetujui, Kartu Member & fitur Pengajuan Reseller otomatis aktif.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: Color(0xFF78350F),
                       ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Daftar Jadi Member GSI',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 15,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: AppTheme.primaryRed.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryRed.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.card_membership_rounded,
+                            color: AppTheme.primaryRed,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Daftar Jadi Member GSI',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                ),
                               ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Gratis! Dapatkan Kartu Member & akses untuk mengajukan jadi Reseller.',
-                              style: TextStyle(fontSize: 12, color: Colors.grey),
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              Text(
+                                user.memberStatus == MemberStatus.rejected
+                                    ? 'Pengajuan sebelumnya ditolak (${user.memberApprovedBy}). Perbarui data lalu ajukan ulang.'
+                                    : 'Ajukan jadi Member (disetujui Admin/Kasir) untuk membuka akses pendaftaran Reseller.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: user.memberStatus == MemberStatus.rejected
+                                      ? AppTheme.primaryRed
+                                      : Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      key: const Key('member_join_button'),
+                      icon: const Icon(Icons.workspace_premium_rounded),
+                      label: Text(
+                        user.memberStatus == MemberStatus.rejected
+                            ? 'Ajukan Ulang Member'
+                            : 'Daftar Jadi Member',
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  ElevatedButton.icon(
-                    key: const Key('member_join_button'),
-                    icon: const Icon(Icons.workspace_premium_rounded),
-                    label: const Text('Daftar Jadi Member'),
-                    onPressed: () => _openJoinMemberSheet(context, store, user),
-                  ),
-                ],
+                      onPressed: () => _openJoinMemberSheet(context, store, user),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 14),
         ],
 
-        // STEP 2: Reseller Application / Status (unlocked after becoming Member!)
+        // STEP 2: Reseller Application / Status (unlocked after Member approved!)
         if (user.isMember) ...[
           if (user.isActiveReseller)
             Card(
@@ -1655,6 +1757,74 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                         color: Color(0xFF047857),
                       ),
                     ),
+                    if (user.storeGmapsUrl.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'GMaps: ${user.storeGmapsUrl}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF047857),
+                        ),
+                      ),
+                    ],
+                    if (user.generatedKasirUsername.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Akun Kasir Toko Anda (Aktif):',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF065F46),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Nama Toko : ${user.storeName}\n'
+                              'Username  : ${user.generatedKasirUsername}\n'
+                              'Password  : ${user.generatedKasirPassword}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                                color: Color(0xFF18181B),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: const Text('Salin Akun Kasir'),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(
+                                      text:
+                                          'Akun Kasir ${user.storeName}\nUsername: ${user.generatedKasirUsername}\nPassword: ${user.generatedKasirPassword}',
+                                    ),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Info akun Kasir disalin!'),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1680,7 +1850,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Pengajuan Reseller Menunggu Persetujuan',
+                            'Pengajuan Reseller Menunggu Persetujuan Admin',
                             style: TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 14,
@@ -1692,7 +1862,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Toko: ${user.storeName}\nJenis Usaha: ${user.businessType}\nAlamat: ${user.storeAddress}\nNo. WA: ${user.storePhone}',
+                      'Toko: ${user.storeName}\n'
+                      'Jenis Usaha: ${user.businessType}\n'
+                      'Alamat: ${user.storeAddress}\n'
+                      'GMaps: ${user.storeGmapsUrl}\n'
+                      'No. WA: ${user.storePhone}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         height: 1.45,

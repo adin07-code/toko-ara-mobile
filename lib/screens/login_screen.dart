@@ -576,7 +576,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 24),
                 child: Text(
-                  'GSI • Jl. RE Martadinata No. 9, Tasikmalaya',
+                  'GSI • Griya Sarana Informatika',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
               ),
