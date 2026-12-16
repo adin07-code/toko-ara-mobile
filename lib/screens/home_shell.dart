@@ -143,76 +143,6 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _currentIndex = index);
   }
 
-  Future<void> _showBranchSwitcher(
-    BuildContext context,
-    StoreProvider store,
-  ) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade400,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Pilih Cabang / Gudang Aktif',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 10),
-            ...store.branches.map((b) {
-              final selected = b.code == store.selectedBranchCode;
-              return ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                tileColor: selected
-                    ? AppTheme.primaryRed.withValues(alpha: 0.08)
-                    : null,
-                leading: Icon(
-                  selected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                  color: selected ? AppTheme.primaryRed : Colors.grey,
-                ),
-                title: Text(
-                  '${b.name} (${b.code})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
-                ),
-                subtitle: Text(
-                  b.address,
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  store.setBranch(b.code);
-                  Navigator.pop(ctx);
-                },
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _confirmLogout(BuildContext context, StoreProvider store) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -388,6 +318,7 @@ class _HomeShellState extends State<HomeShell> {
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           flexibleSpace: Container(
             decoration: BoxDecoration(
               gradient: isDark
@@ -460,15 +391,6 @@ class _HomeShellState extends State<HomeShell> {
                 );
               },
             ),
-            if (isAdmin)
-              IconButton(
-                tooltip: 'Pilih Cabang (${store.selectedBranchCode})',
-                icon: const Icon(
-                  Icons.store_mall_directory_rounded,
-                  color: Color(0xFFFDE047),
-                ),
-                onPressed: () => _showBranchSwitcher(context, store),
-              ),
             IconButton(
               tooltip: 'Logout / Ganti Operator',
               icon: const Icon(Icons.logout_rounded),

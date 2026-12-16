@@ -175,9 +175,9 @@ class Product {
     this.flagPenting = false,
     this.rak = 'RAK-A1',
     this.baki = 'BAKI-1',
-    this.cabangList = const ['ARA-SATU', 'CEMARA INDAH'],
+    this.cabangList = const ['GSI PUSAT'],
     this.supplier = 'SUPPLIER UMUM',
-    this.gudangDo = 'GUDANG ARA',
+    this.gudangDo = 'GSI PUSAT',
     this.noDiscount = false,
     this.lock = false,
     this.tampil = true,
@@ -305,9 +305,9 @@ class Product {
         cabangList: (json['cabangList'] as List<dynamic>?)
                 ?.map((e) => e.toString())
                 .toList() ??
-            const ['ARA-SATU'],
+            const ['GSI PUSAT'],
         supplier: json['supplier'] as String? ?? 'SUPPLIER UMUM',
-        gudangDo: json['gudangDo'] as String? ?? 'GUDANG ARA',
+        gudangDo: json['gudangDo'] as String? ?? 'GSI PUSAT',
         noDiscount: json['noDiscount'] as bool? ?? false,
         lock: json['lock'] as bool? ?? false,
         tampil: json['tampil'] as bool? ?? true,

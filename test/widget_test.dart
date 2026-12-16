@@ -29,7 +29,8 @@ void main() {
     await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Dashboard TOKO SEMBAKO'), findsOneWidget);
+    expect(find.text('Dashboard GSI'), findsOneWidget);
+    expect(find.text('GUDANG CEMARA SATU'), findsNothing);
 
     await tester.tap(find.text('Kasir'));
     await tester.pumpAndSettle();
@@ -248,9 +249,24 @@ void main() {
     expect(store.users.any((x) => x.id == budiId), isFalse);
   });
 
-  test('Legacy schema v2 migration strips demo/kasir/umum/reseler/khusus while keeping admin & real users', () async {
+  test('Legacy schema v2 migration strips demo users & legacy Toko Ara/Gudang branches while keeping admin & real users', () async {
     final legacySnapshot = {
       'schemaVersion': 2,
+      'selectedBranchCode': 'ARA-SATU',
+      'branches': [
+        {
+          'code': 'ARA-SATU',
+          'name': 'TOKO ARA 1',
+          'address': 'Jl. RE Martadinata No. 9',
+          'phone': '0813',
+        },
+        {
+          'code': 'GUDANG ARA',
+          'name': 'GUDANG ARA',
+          'address': 'Indihiang',
+          'phone': '0813',
+        },
+      ],
       'users': [
         {
           'id': 'usr-admin',
@@ -311,6 +327,9 @@ void main() {
     expect(usernames.contains('demo'), isFalse);
     expect(usernames.contains('kasir'), isFalse);
     expect(usernames.contains('umum'), isFalse);
+    expect(store.branches.length, 1);
+    expect(store.branches.first.code, 'GSI PUSAT');
+    expect(store.selectedBranchCode, 'GSI PUSAT');
   });
 
   test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {
@@ -352,7 +371,7 @@ void main() {
     final backupJson = store2.exportVerifiedBackupJson();
     final tampered = backupJson
         .replaceFirst('"GSI"', '"TamperedApp"')
-        .replaceFirst('"ARA-SATU"', '"HACKED"');
+        .replaceFirst('"GSI PUSAT"', '"HACKED"');
     final badRestore = await store2.restoreFromVerifiedBackupJson(tampered);
     expect(badRestore.ok, isFalse);
 

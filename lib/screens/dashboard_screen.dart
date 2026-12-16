@@ -375,7 +375,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Dashboard TOKO SEMBAKO',
+                                  'Dashboard GSI',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 16,
@@ -385,7 +385,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                                 SizedBox(height: 2),
                                 Text(
-                                  'Ringkasan Real-Time Multi-Cabang',
+                                  'Ringkasan Penjualan & Stok Real-Time',
                                   style: TextStyle(
                                     color: Colors.white70,
                                     fontSize: 11.5,
@@ -455,48 +455,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 32,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: branchOptions.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 6),
-                          itemBuilder: (_, idx) {
-                            final b = branchOptions[idx];
-                            final selected = store.dashboardBranchFilter == b;
-                            return GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                store.setDashboardBranchFilter(b);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? Colors.white
-                                      : Colors.white.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  b,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
+                      if (store.branches.length > 1) ...[
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          height: 32,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: branchOptions.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 6),
+                            itemBuilder: (_, idx) {
+                              final b = branchOptions[idx];
+                              final selected = store.dashboardBranchFilter == b;
+                              return GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  store.setDashboardBranchFilter(b);
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: selected
-                                        ? AppTheme.primaryDarkRed
-                                        : Colors.white,
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    b,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: selected
+                                          ? AppTheme.primaryDarkRed
+                                          : Colors.white,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            );
-                          },
+                              );
+                            },
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

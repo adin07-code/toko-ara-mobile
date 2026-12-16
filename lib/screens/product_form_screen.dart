@@ -71,7 +71,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   late Set<String> _selectedBranches;
   String _supplier = 'PT ABC PRESIDENT INDONESIA';
-  String _gudangDo = 'GUDANG ARA';
+  String _gudangDo = 'GSI PUSAT';
   String _coa = '1-1400 Persediaan Barang';
   String _produkGroup = 'SEMBAKO';
   String _jenisProduk = 'BARANG DAGANG';
@@ -95,10 +95,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _jualKurangPokok = p?.jualKurangPokok ?? false;
     _jasa = p?.jasa ?? false;
     _selectedBranches = Set<String>.from(
-      p?.cabangList ?? ['ARA-SATU', 'CEMARA INDAH'],
+      p?.cabangList ?? ['GSI PUSAT'],
     );
     _supplier = p?.supplier ?? 'PT ABC PRESIDENT INDONESIA';
-    _gudangDo = p?.gudangDo ?? 'GUDANG ARA';
+    _gudangDo = p?.gudangDo ?? 'GSI PUSAT';
     _coa = p?.coa ?? '1-1400 Persediaan Barang';
     _produkGroup = p?.produkGroup ?? 'SEMBAKO';
     _jenisProduk = p?.jenisProduk ?? 'BARANG DAGANG';
@@ -170,7 +170,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       rak: _rakCtrl.text.trim(),
       baki: _bakiCtrl.text.trim(),
       cabangList: _selectedBranches.isEmpty
-          ? ['ARA-SATU']
+          ? ['GSI PUSAT']
           : _selectedBranches.toList(),
       supplier: _supplier,
       gudangDo: _gudangDo,
@@ -307,32 +307,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Cabang / Gudang Aktif',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: SeedData.allBranchNames.map((branch) {
-                      final checked = _selectedBranches.contains(branch);
-                      return FilterChip(
-                        label: Text(branch, style: const TextStyle(fontSize: 11)),
-                        selected: checked,
-                        onSelected: (sel) {
-                          setState(() {
-                            if (sel) {
-                              _selectedBranches.add(branch);
-                            } else {
-                              _selectedBranches.remove(branch);
-                            }
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: _supplier,
                     decoration: const InputDecoration(labelText: 'SUPPLIER'),
@@ -341,17 +315,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                         .toList(),
                     onChanged: (v) {
                       if (v != null) setState(() => _supplier = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _gudangDo,
-                    decoration: const InputDecoration(labelText: 'GUDANG DO'),
-                    items: SeedData.allBranchNames
-                        .map((g) => DropdownMenuItem(value: g, child: Text(g)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _gudangDo = v);
                     },
                   ),
                   const SizedBox(height: 10),

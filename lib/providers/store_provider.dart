@@ -49,7 +49,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
   static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
-  static const int currentSchemaVersion = 3;
+  static const int currentSchemaVersion = 4;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -129,7 +129,7 @@ class StoreProvider extends ChangeNotifier {
   List<CustomerOrder> _orders = [];
 
   // Active session state
-  String _selectedBranchCode = 'ARA-SATU';
+  String _selectedBranchCode = 'GSI PUSAT';
   String _dashboardBranchFilter = 'SEMUA CABANG';
   String _operatorName = 'ADMIN';
   String _selectedSalesName = 'UMUM';
@@ -486,7 +486,14 @@ class StoreProvider extends ChangeNotifier {
       Branch.fromJson,
       SeedData.branches(),
     );
-    if (_branches.isEmpty) _branches = List.of(SeedData.branches());
+    if (loadedSchema < 4) {
+      // Hapus seluruh cabang/gudang demo lama (TOKO ARA 1/2, CEMARA INDAH, GUDANG ARA, dll)
+      _branches = List.of(SeedData.branches());
+      _selectedBranchCode = 'GSI PUSAT';
+      _dashboardBranchFilter = 'SEMUA CABANG';
+    } else if (_branches.isEmpty) {
+      _branches = List.of(SeedData.branches());
+    }
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
     if (loadedSchema < 3) {
@@ -525,6 +532,16 @@ class StoreProvider extends ChangeNotifier {
       Product.fromJson,
       SeedData.products(),
     );
+    if (loadedSchema < 4) {
+      _products = _products
+          .map(
+            (p) => p.copyWith(
+              cabangList: const ['GSI PUSAT'],
+              gudangDo: 'GSI PUSAT',
+            ),
+          )
+          .toList();
+    }
     _customers = _safeParseList(
       data['customers'],
       Customer.fromJson,
@@ -564,7 +581,19 @@ class StoreProvider extends ChangeNotifier {
       const [],
     );
     _orders = _safeParseList(data['orders'], CustomerOrder.fromJson, const []);
-    _selectedBranchCode = data['selectedBranchCode'] as String? ?? 'ARA-SATU';
+    const legacyBranchCodes = {
+      'ARA-SATU',
+      'ARA-DUA',
+      'CEMARA INDAH',
+      'GUDANG ARA',
+      'GUDANG CEMARA SATU',
+      'GUDANG CEMARA DUA',
+    };
+    final loadedBranch = data['selectedBranchCode'] as String? ?? 'GSI PUSAT';
+    _selectedBranchCode =
+        (loadedSchema < 4 || legacyBranchCodes.contains(loadedBranch))
+            ? 'GSI PUSAT'
+            : loadedBranch;
     _operatorName = data['operatorName'] as String? ?? 'ADMIN';
   }
 
@@ -613,7 +642,7 @@ class StoreProvider extends ChangeNotifier {
     _movements = List.of(SeedData.initialMovements());
     _debtPayments = List.of(SeedData.initialDebtPayments());
     _orders = List.of(SeedData.initialOrders());
-    _selectedBranchCode = 'ARA-SATU';
+    _selectedBranchCode = 'GSI PUSAT';
     _dashboardBranchFilter = 'SEMUA CABANG';
     _selectedCustomerId = 'cust-a';
     _selectedSalesName = 'UMUM';
@@ -1672,7 +1701,7 @@ class StoreProvider extends ChangeNotifier {
       password: SecurityService.hashPassword(cleanUser, cleanPass),
       fullName: cleanName.toUpperCase(),
       role: UserRole.pelanggan,
-      defaultBranch: 'ARA-SATU',
+      defaultBranch: 'GSI PUSAT',
       customerLevel: PriceTier.umum,
       linkedCustomerId: custId,
       isMember: false,
