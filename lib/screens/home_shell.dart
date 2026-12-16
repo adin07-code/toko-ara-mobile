@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../providers/store_provider.dart';
 import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/responsive.dart';
 import '../widgets/cloud_sync_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'customer_portal_screen.dart';
@@ -279,6 +280,8 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ];
 
+    final isWide = Responsive.isWide(context);
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -398,12 +401,123 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ],
         ),
-        body: IndexedStack(
-          index: safeIndex,
-          children: pages,
-        ),
-        // Modern Floating Pill Bottom Navigation Bar
-        bottomNavigationBar: SafeArea(
+        body: isWide
+            ? Row(
+                children: [
+                  Container(
+                    width: 214,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppTheme.darkCardBg : Colors.white,
+                      border: Border(
+                        right: BorderSide(
+                          color: isDark
+                              ? AppTheme.darkCardBorder
+                              : AppTheme.cardBorder,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 14),
+                        ...List.generate(navItems.length, (idx) {
+                          final item = navItems[idx];
+                          final selected = idx == safeIndex;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            child: InkWell(
+                              onTap: () => _navigateTo(idx),
+                              borderRadius: BorderRadius.circular(14),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppTheme.primaryRed.withValues(
+                                          alpha: isDark ? 0.28 : 0.12,
+                                        )
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Badge(
+                                      isLabelVisible: item.badgeCount > 0,
+                                      backgroundColor: AppTheme.primaryRed,
+                                      label: Text('${item.badgeCount}'),
+                                      child: Icon(
+                                        selected ? item.activeIcon : item.icon,
+                                        size: 21,
+                                        color: selected
+                                            ? (isDark
+                                                ? const Color(0xFFF87171)
+                                                : AppTheme.primaryRed)
+                                            : (isDark
+                                                ? Colors.grey.shade400
+                                                : const Color(0xFF64748B)),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        item.label,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: selected
+                                              ? (isDark
+                                                  ? const Color(0xFFF87171)
+                                                  : AppTheme.primaryRed)
+                                              : (isDark
+                                                  ? Colors.grey.shade300
+                                                  : const Color(0xFF334155)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            'TokoAra • Multi-Device',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade500,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: IndexedStack(
+                      index: safeIndex,
+                      children: pages,
+                    ),
+                  ),
+                ],
+              )
+            : IndexedStack(
+                index: safeIndex,
+                children: pages,
+              ),
+        // Modern Floating Pill Bottom Navigation Bar (Mobile / Narrow Screen)
+        bottomNavigationBar: isWide
+            ? null
+            : SafeArea(
           top: false,
           child: Container(
             margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),

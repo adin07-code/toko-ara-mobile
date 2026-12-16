@@ -66,6 +66,28 @@ void main() {
     expect(find.widgetWithText(ElevatedButton, 'Masuk'), findsOneWidget);
   });
 
+  testWidgets('Responsive Laptop viewport (1366x768) renders compact Dashboard & Sidebar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const TokoAraApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('login_username_field')), 'admin');
+    await tester.enterText(find.byKey(const Key('login_password_field')), 'admin');
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pumpAndSettle();
+
+    // Sidebar visible on laptop instead of stretched bottom bar
+    expect(find.text('TokoAra • Multi-Device'), findsOneWidget);
+    // KPI cards must be compact (all 6 titles visible, not stretched off screen)
+    expect(find.text('Pembelian Hari Ini'), findsOneWidget);
+    expect(find.text('Total Aset Stok'), findsOneWidget);
+  });
+
   test('Buyer Register -> Join Member -> Apply Reseller -> Admin Approval flow', () async {
     final store = StoreProvider();
     await store.init();

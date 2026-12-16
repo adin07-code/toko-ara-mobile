@@ -4,7 +4,7 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="TokoAra — Aplikasi Kasir, Belanja Pelanggan Berlevel, dan Manajemen Toko Griya Sarana Informatika (Auto-Update PWA).">
   <meta name="theme-color" content="#DC2626">
@@ -14,7 +14,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="TokoAra">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="512x512" href="icons/Icon-512.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png?v=4"/>
@@ -68,7 +69,7 @@
       position: fixed;
       left: 50%;
       transform: translateX(-50%);
-      bottom: 16px;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       width: calc(100% - 28px);
       max-width: 440px;
       background: linear-gradient(135deg, #18181B 0%, #27272A 100%);
@@ -318,6 +319,12 @@
             '<li>Ketuk <b>Instal</b> — ikon TokoAra langsung muncul di layar HP.</li>';
         }
         guideModal.style.display = 'flex';
+      }
+
+      const isIosDevice = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      const installSubtitle = document.getElementById('pwa-install-subtitle');
+      if (isIosDevice && installSubtitle) {
+        installSubtitle.textContent = 'Support iPhone & iPad • Update otomatis tanpa App Store';
       }
 
       // Tangkap event resmi Chrome/Edge untuk 1-klik instalasi tanpa APK

@@ -8,6 +8,7 @@ import '../models/product.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/responsive.dart';
 import '../widgets/receipt_dialog.dart';
 
 class HistoryScreen extends StatelessWidget {
@@ -18,19 +19,60 @@ class HistoryScreen extends StatelessWidget {
     final store = context.watch<StoreProvider>();
 
     final isAdmin = store.isAdmin;
+    final tabBarBg = Theme.of(context).cardColor;
+    final tabColor = store.isDarkMode ? Colors.white : AppTheme.primaryRed;
     if (!isAdmin) {
-      return DefaultTabController(
-        length: 2,
+      return ResponsiveContainer(
+        maxWidth: 1000,
+        child: DefaultTabController(
+          length: 2,
+          child: Column(
+            children: [
+              Container(
+                color: tabBarBg,
+                child: TabBar(
+                  labelColor: tabColor,
+                  indicatorColor: AppTheme.primaryRed,
+                  tabs: const [
+                    Tab(text: 'History Penjualan'),
+                    Tab(text: 'Absensi Shift'),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _SalesHistoryTab(store: store),
+                    _AttendanceHistoryTab(store: store),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ResponsiveContainer(
+      maxWidth: 1000,
+      child: DefaultTabController(
+        length: 6,
         child: Column(
           children: [
             Container(
-              color: Colors.white,
-              child: const TabBar(
-                labelColor: AppTheme.primaryNavy,
-                indicatorColor: AppTheme.primaryNavy,
-                tabs: [
-                  Tab(text: 'History Penjualan'),
-                  Tab(text: 'Absensi Shift'),
+              color: tabBarBg,
+              child: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                labelColor: tabColor,
+                indicatorColor: AppTheme.primaryRed,
+                tabs: const [
+                  Tab(text: 'Penjualan'),
+                  Tab(text: 'Pembelian & Retur'),
+                  Tab(text: 'Pergerakan Stok'),
+                  Tab(text: 'Piutang / Hutang'),
+                  Tab(text: 'Absensi'),
+                  Tab(text: 'Master & User'),
                 ],
               ),
             ),
@@ -38,49 +80,16 @@ class HistoryScreen extends StatelessWidget {
               child: TabBarView(
                 children: [
                   _SalesHistoryTab(store: store),
+                  _PurchasesReturnsTab(store: store),
+                  _StockMovementsTab(store: store),
+                  _DebtPaymentsTab(store: store),
                   _AttendanceHistoryTab(store: store),
+                  _MasterDataTab(store: store),
                 ],
               ),
             ),
           ],
         ),
-      );
-    }
-
-    return DefaultTabController(
-      length: 6,
-      child: Column(
-        children: [
-          Container(
-            color: Colors.white,
-            child: const TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: AppTheme.primaryNavy,
-              indicatorColor: AppTheme.primaryNavy,
-              tabs: [
-                Tab(text: 'Penjualan'),
-                Tab(text: 'Pembelian & Retur'),
-                Tab(text: 'Pergerakan Stok'),
-                Tab(text: 'Piutang / Hutang'),
-                Tab(text: 'Absensi'),
-                Tab(text: 'Master & User'),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _SalesHistoryTab(store: store),
-                _PurchasesReturnsTab(store: store),
-                _StockMovementsTab(store: store),
-                _DebtPaymentsTab(store: store),
-                _AttendanceHistoryTab(store: store),
-                _MasterDataTab(store: store),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../models/transaction.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/responsive.dart';
 
 class TransactionsMenuScreen extends StatelessWidget {
   final VoidCallback onGoToPos;
@@ -100,43 +101,71 @@ class TransactionsMenuScreen extends StatelessWidget {
       ),
     ];
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (_, idx) {
-        final item = items[idx];
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 6,
-            ),
-            leading: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: item.color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+    return ResponsiveContainer(
+      maxWidth: 1120,
+      child: LayoutBuilder(
+        builder: (_, constraints) {
+          final cols = Responsive.menuColumns(constraints.maxWidth);
+          if (cols > 1) {
+            return GridView.builder(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+              itemCount: items.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cols,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                mainAxisExtent: 88,
               ),
-              child: Icon(item.icon, color: item.color, size: 24),
-            ),
-            title: Text(
-              item.title,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
-            ),
-            subtitle: Text(
-              item.subtitle,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            trailing: Icon(
-              Icons.chevron_right_rounded,
-              color: Colors.grey.shade400,
-            ),
-            onTap: item.onTap,
+              itemBuilder: (_, idx) => _buildMenuCard(items[idx]),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, idx) => _buildMenuCard(items[idx]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMenuCard(_MenuAction item) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Center(
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 6,
           ),
-        );
-      },
+          leading: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: item.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(item.icon, color: item.color, size: 24),
+          ),
+          title: Text(
+            item.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+          ),
+          subtitle: Text(
+            item.subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: Colors.grey.shade400,
+          ),
+          onTap: item.onTap,
+        ),
+      ),
     );
   }
 

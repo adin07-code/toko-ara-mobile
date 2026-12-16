@@ -7,6 +7,7 @@ import '../providers/store_provider.dart';
 import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/responsive.dart';
 
 class DashboardScreen extends StatefulWidget {
   final ValueChanged<int> onNavigateTab;
@@ -54,249 +55,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           );
         }
       },
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-        children: [
-          // Hero Omzet Card Gradient Merah ala Fintech Modern
-          Container(
-            decoration: BoxDecoration(
-              gradient: isDark
-                  ? AppTheme.darkRedHeroGradient
-                  : AppTheme.redHeroGradient,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.primaryRed.withValues(alpha: 0.30),
-                  blurRadius: 22,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Dashboard TOKO SEMBAKO',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Ringkasan Real-Time Multi-Cabang',
-                            style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Hide / Show Balance Toggle (like modern fintech apps)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: _hideAmounts ? 'Tampilkan Nominal' : 'Sembunyikan Nominal',
-                      icon: Icon(
-                        _hideAmounts
-                            ? Icons.visibility_off_rounded
-                            : Icons.visibility_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _hideAmounts = !_hideAmounts);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Penjualan Hari Ini',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: store.todaySalesTotal),
-                  duration: const Duration(milliseconds: 650),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, val, _) => Text(
-                    _hideAmounts ? 'Rp ••••••••' : AppFormatters.rupiah(val),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    _HeroBadge(
-                      icon: Icons.trending_up_rounded,
-                      iconColor: const Color(0xFF86EFAC),
-                      text:
-                          'Untung ${store.todayMarginPercent.toStringAsFixed(1)}%',
-                    ),
-                    _HeroBadge(
-                      icon: Icons.account_balance_wallet_outlined,
-                      iconColor: Colors.white,
-                      text: 'Laba ${_mask(store.todaySalesProfit)}',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                // Interactive Horizontal Branch Filter Pills
-                SizedBox(
-                  height: 32,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: branchOptions.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (_, idx) {
-                      final b = branchOptions[idx];
-                      final selected = store.dashboardBranchFilter == b;
-                      return GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          store.setDashboardBranchFilter(b);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            b,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: selected
-                                  ? AppTheme.primaryDarkRed
-                                  : Colors.white,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final availWidth = math.min(constraints.maxWidth, 1120.0);
+          final kpiCols = Responsive.kpiColumns(availWidth);
+          final wideAnalytics = availWidth >= 820;
 
-          // Quick Modern Action Row
-          Row(
-            children: [
-              Expanded(
-                child: _QuickActionPill(
-                  icon: Icons.point_of_sale_rounded,
-                  label: 'Buka Kasir',
-                  color: AppTheme.primaryRed,
-                  onTap: () => widget.onNavigateTab(1),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _QuickActionPill(
-                  icon: Icons.inventory_2_rounded,
-                  label: 'Produk (${store.products.length})',
-                  color: const Color(0xFFE11D48),
-                  onTap: () => widget.onNavigateTab(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _QuickActionPill(
-                  icon: Icons.receipt_long_rounded,
-                  label: 'Nota (${store.sales.length})',
-                  color: const Color(0xFF0F766E),
-                  onTap: () => widget.onNavigateTab(4),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // 6 Modern KPI Cards
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.55,
-            children: [
-              _ModernKpiCard(
-                title: 'Penjualan Hari Ini',
-                value: _mask(store.todaySalesTotal),
-                accent: AppTheme.primaryRed,
-                icon: Icons.shopping_bag_rounded,
-                onTap: () => widget.onNavigateTab(1),
-              ),
-              _ModernKpiCard(
-                title: 'Pembelian Hari Ini',
-                value: _mask(store.todayPurchasesTotal),
-                accent: const Color(0xFF059669),
-                icon: Icons.download_rounded,
-                onTap: () => widget.onNavigateTab(3),
-              ),
-              _ModernKpiCard(
-                title: 'Pembayaran Piutang',
-                value: _mask(store.todayReceivablePaymentsTotal),
-                accent: const Color(0xFFD97706),
-                icon: Icons.payments_rounded,
-                onTap: () => widget.onNavigateTab(3),
-              ),
-              _ModernKpiCard(
-                title: 'Total Aset Stok',
-                value: _mask(store.totalStockAssetValue),
-                accent: const Color(0xFF2563EB),
-                icon: Icons.warehouse_rounded,
-                onTap: () => widget.onNavigateTab(2),
-              ),
-              _ModernKpiCard(
-                title: 'Total Piutang Beredar',
-                value: _mask(store.totalReceivables),
-                accent: const Color(0xFFE11D48),
-                icon: Icons.account_balance_wallet_rounded,
-                onTap: () => widget.onNavigateTab(3),
-              ),
-              _ModernKpiCard(
-                title: 'Total Hutang',
-                value: _mask(store.totalPayables),
-                accent: const Color(0xFF475569),
-                icon: Icons.credit_card_rounded,
-                onTap: () => widget.onNavigateTab(3),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Interactive Modal vs Profit Chart with Tap Tooltip
-          Card(
+          final chartCard = Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -385,19 +150,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '${pt.label} • Margin ${margin.toStringAsFixed(1)}%',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
+                              Flexible(
+                                child: Text(
+                                  '${pt.label} • Margin ${margin.toStringAsFixed(1)}%',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
-                              Text(
-                                'Modal ${_mask(pt.modal)} | Profit ${_mask(pt.profit)}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11.5,
-                                  color: AppTheme.primaryRed,
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Modal ${_mask(pt.modal)} | Profit ${_mask(pt.profit)}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11.5,
+                                    color: AppTheme.primaryRed,
+                                  ),
                                 ),
                               ),
                             ],
@@ -407,14 +179,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  Row(
+                  const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       _LegendDot(
-                        color: const Color(0xFF94A3B8),
+                        color: Color(0xFF94A3B8),
                         label: 'Modal',
                       ),
-                      const SizedBox(width: 18),
+                      SizedBox(width: 18),
                       _LegendDot(
                         color: AppTheme.primaryRed,
                         label: 'Profit',
@@ -436,11 +208,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 14),
+          );
 
-          // Modern Fast Moving 30 Days Card with Progress Bars
-          Card(
+          final fastMovingCard = Card(
             clipBehavior: Clip.antiAlias,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -572,8 +342,275 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
               ],
             ),
-          ),
-        ],
+          );
+
+          return ResponsiveContainer(
+            maxWidth: 1120,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+              children: [
+                // Hero Omzet Card Gradient Merah ala Fintech Modern
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: isDark
+                        ? AppTheme.darkRedHeroGradient
+                        : AppTheme.redHeroGradient,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.primaryRed.withValues(alpha: 0.30),
+                        blurRadius: 22,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Dashboard TOKO SEMBAKO',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Ringkasan Real-Time Multi-Cabang',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: _hideAmounts
+                                ? 'Tampilkan Nominal'
+                                : 'Sembunyikan Nominal',
+                            icon: Icon(
+                              _hideAmounts
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _hideAmounts = !_hideAmounts);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Penjualan Hari Ini',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: store.todaySalesTotal),
+                        duration: const Duration(milliseconds: 650),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, val, _) => Text(
+                          _hideAmounts ? 'Rp ••••••••' : AppFormatters.rupiah(val),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _HeroBadge(
+                            icon: Icons.trending_up_rounded,
+                            iconColor: const Color(0xFF86EFAC),
+                            text:
+                                'Untung ${store.todayMarginPercent.toStringAsFixed(1)}%',
+                          ),
+                          _HeroBadge(
+                            icon: Icons.account_balance_wallet_outlined,
+                            iconColor: Colors.white,
+                            text: 'Laba ${_mask(store.todaySalesProfit)}',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 32,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: branchOptions.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 6),
+                          itemBuilder: (_, idx) {
+                            final b = branchOptions[idx];
+                            final selected = store.dashboardBranchFilter == b;
+                            return GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                store.setDashboardBranchFilter(b);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  b,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: selected
+                                        ? AppTheme.primaryDarkRed
+                                        : Colors.white,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Quick Modern Action Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: _QuickActionPill(
+                        icon: Icons.point_of_sale_rounded,
+                        label: 'Buka Kasir',
+                        color: AppTheme.primaryRed,
+                        onTap: () => widget.onNavigateTab(1),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickActionPill(
+                        icon: Icons.inventory_2_rounded,
+                        label: 'Produk (${store.products.length})',
+                        color: const Color(0xFFE11D48),
+                        onTap: () => widget.onNavigateTab(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickActionPill(
+                        icon: Icons.receipt_long_rounded,
+                        label: 'Nota (${store.sales.length})',
+                        color: const Color(0xFF0F766E),
+                        onTap: () => widget.onNavigateTab(4),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 6 Modern KPI Cards with Fixed Sensible Height (Never Stretches Vertically on Laptop!)
+                GridView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: kpiCols,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    mainAxisExtent: 112,
+                  ),
+                  children: [
+                    _ModernKpiCard(
+                      title: 'Penjualan Hari Ini',
+                      value: _mask(store.todaySalesTotal),
+                      accent: AppTheme.primaryRed,
+                      icon: Icons.shopping_bag_rounded,
+                      onTap: () => widget.onNavigateTab(1),
+                    ),
+                    _ModernKpiCard(
+                      title: 'Pembelian Hari Ini',
+                      value: _mask(store.todayPurchasesTotal),
+                      accent: const Color(0xFF059669),
+                      icon: Icons.download_rounded,
+                      onTap: () => widget.onNavigateTab(3),
+                    ),
+                    _ModernKpiCard(
+                      title: 'Pembayaran Piutang',
+                      value: _mask(store.todayReceivablePaymentsTotal),
+                      accent: const Color(0xFFD97706),
+                      icon: Icons.payments_rounded,
+                      onTap: () => widget.onNavigateTab(3),
+                    ),
+                    _ModernKpiCard(
+                      title: 'Total Aset Stok',
+                      value: _mask(store.totalStockAssetValue),
+                      accent: const Color(0xFF2563EB),
+                      icon: Icons.warehouse_rounded,
+                      onTap: () => widget.onNavigateTab(2),
+                    ),
+                    _ModernKpiCard(
+                      title: 'Total Piutang Beredar',
+                      value: _mask(store.totalReceivables),
+                      accent: const Color(0xFFE11D48),
+                      icon: Icons.account_balance_wallet_rounded,
+                      onTap: () => widget.onNavigateTab(3),
+                    ),
+                    _ModernKpiCard(
+                      title: 'Total Hutang',
+                      value: _mask(store.totalPayables),
+                      accent: const Color(0xFF475569),
+                      icon: Icons.credit_card_rounded,
+                      onTap: () => widget.onNavigateTab(3),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Side-by-side on Laptop/Desktop, Stacked on Mobile
+                if (wideAnalytics)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 6, child: chartCard),
+                      const SizedBox(width: 14),
+                      Expanded(flex: 5, child: fastMovingCard),
+                    ],
+                  )
+                else ...[
+                  chartCard,
+                  const SizedBox(height: 14),
+                  fastMovingCard,
+                ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }

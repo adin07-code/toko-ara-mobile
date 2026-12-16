@@ -7,6 +7,7 @@ import '../models/product.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/responsive.dart';
 
 class CustomerPortalScreen extends StatefulWidget {
   const CustomerPortalScreen({super.key});
@@ -657,6 +658,28 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       _buildProfileTab(context, store, user, tier, badgeColor),
     ];
 
+    final isWide = Responsive.isWide(context);
+    final navEntries = [
+      (
+        icon: Icons.storefront_outlined,
+        activeIcon: Icons.storefront_rounded,
+        label: 'Belanja',
+        badge: store.cartItemCount,
+      ),
+      (
+        icon: Icons.receipt_long_outlined,
+        activeIcon: Icons.receipt_long_rounded,
+        label: 'Pesanan Saya',
+        badge: 0,
+      ),
+      (
+        icon: Icons.person_outline_rounded,
+        activeIcon: Icons.person_rounded,
+        label: 'Akun',
+        badge: 0,
+      ),
+    ];
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -749,11 +772,104 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             ),
           ],
         ),
-        body: IndexedStack(
-          index: _tabIndex,
-          children: pages,
-        ),
-        bottomNavigationBar: SafeArea(
+        body: isWide
+            ? Row(
+                children: [
+                  Container(
+                    width: 214,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppTheme.darkCardBg : Colors.white,
+                      border: Border(
+                        right: BorderSide(
+                          color: isDark
+                              ? AppTheme.darkCardBorder
+                              : AppTheme.cardBorder,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 14),
+                        ...List.generate(navEntries.length, (idx) {
+                          final item = navEntries[idx];
+                          final selected = _tabIndex == idx;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            child: InkWell(
+                              onTap: () => setState(() => _tabIndex = idx),
+                              borderRadius: BorderRadius.circular(14),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppTheme.primaryRed.withValues(
+                                          alpha: isDark ? 0.28 : 0.12,
+                                        )
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Badge(
+                                      isLabelVisible: item.badge > 0,
+                                      backgroundColor: AppTheme.primaryRed,
+                                      label: Text('${item.badge}'),
+                                      child: Icon(
+                                        selected ? item.activeIcon : item.icon,
+                                        size: 21,
+                                        color: selected
+                                            ? AppTheme.primaryRed
+                                            : Colors.grey.shade600,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        item.label,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: selected
+                                              ? AppTheme.primaryRed
+                                              : (isDark
+                                                  ? Colors.grey.shade300
+                                                  : const Color(0xFF334155)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _tabIndex,
+                      children: pages,
+                    ),
+                  ),
+                ],
+              )
+            : IndexedStack(
+                index: _tabIndex,
+                children: pages,
+              ),
+        bottomNavigationBar: isWide
+            ? null
+            : SafeArea(
           top: false,
           child: Container(
             margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -827,7 +943,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         ? 'Member Level ${tier.label}'
         : 'Akun Pembeli (Reguler)';
 
-    return Column(
+    return ResponsiveContainer(
+      maxWidth: 1120,
+      child: Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
@@ -932,16 +1050,19 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         ),
         Expanded(
-          child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-            itemCount: filtered.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
-              childAspectRatio: 0.98,
-            ),
-            itemBuilder: (_, idx) {
+          child: LayoutBuilder(
+            builder: (_, constraints) {
+              final cols = Responsive.productGridColumns(constraints.maxWidth);
+              return GridView.builder(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                itemCount: filtered.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  mainAxisExtent: 162,
+                ),
+                itemBuilder: (_, idx) {
               final prod = filtered[idx];
               final unit = prod.defaultUnit;
               final price = unit.priceForTier(tier);
@@ -1047,6 +1168,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
               );
             },
+          );
+            },
           ),
         ),
         if (store.cart.isNotEmpty)
@@ -1107,6 +1230,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             ),
           ),
       ],
+    ),
     );
   }
 
@@ -1128,9 +1252,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(14),
-      itemCount: myOrders.length,
+    return ResponsiveContainer(
+      maxWidth: 760,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(14),
+        itemCount: myOrders.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (_, idx) {
         final ord = myOrders[idx];
@@ -1214,6 +1340,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         );
       },
+    ),
     );
   }
 
@@ -1229,9 +1356,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         ? tier.label
         : (user.isMember ? 'MEMBER' : 'PEMBELI');
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return ResponsiveContainer(
+      maxWidth: 760,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
         // Digital Account / Member Card
         Container(
           padding: const EdgeInsets.all(20),
@@ -1613,6 +1742,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           onPressed: () => _confirmLogout(context, store),
         ),
       ],
+    ),
     );
   }
 }

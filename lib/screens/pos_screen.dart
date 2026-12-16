@@ -9,6 +9,7 @@ import '../providers/store_provider.dart';
 import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/responsive.dart';
 import '../widgets/receipt_dialog.dart';
 
 class PosScreen extends StatefulWidget {
@@ -878,7 +879,9 @@ class _PosScreenState extends State<PosScreen> {
           p.units.any((u) => u.barcode.toLowerCase().contains(q));
     }).toList();
 
-    return Column(
+    return ResponsiveContainer(
+      maxWidth: 1120,
+      child: Column(
       children: [
         // 1 Simple Clean Header Strip: Pembeli + Opsi Lain
         Padding(
@@ -968,7 +971,7 @@ class _PosScreenState extends State<PosScreen> {
           ),
         ),
 
-        // Simple 2-Column Product Tap Grid (Super Easy for Beginners!)
+        // Responsive Product Tap Grid (2 cols HP, 3 cols Tablet, 4 cols Laptop)
         Expanded(
           child: filtered.isEmpty
               ? const Center(
@@ -977,16 +980,21 @@ class _PosScreenState extends State<PosScreen> {
                     style: TextStyle(color: Colors.grey, fontSize: 14),
                   ),
                 )
-              : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                  itemCount: filtered.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 1.05,
-                  ),
-                  itemBuilder: (_, idx) {
+              : LayoutBuilder(
+                  builder: (_, constraints) {
+                    final cols = Responsive.productGridColumns(
+                      constraints.maxWidth,
+                    );
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                      itemCount: filtered.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                        mainAxisExtent: 154,
+                      ),
+                      itemBuilder: (_, idx) {
                     final prod = filtered[idx];
                     final defaultPrice = prod.defaultUnit.priceForTier(tier);
                     final qtyInCart = store.cart
@@ -1096,7 +1104,9 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     );
                   },
-                ),
+                );
+              },
+            ),
         ),
 
         // Floating Red Checkout Bar (Appears cleanly when cart has items!)
@@ -1180,6 +1190,7 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ),
       ],
+    ),
     );
   }
 }
