@@ -42,16 +42,16 @@ class AppUpdateService {
 
   static Future<({String versionName, int versionCode})> getLocalVersion() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return (versionName: '1.2.0', versionCode: 3);
+      return (versionName: '1.2.1', versionCode: 4);
     }
     try {
       final res = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
       return (
-        versionName: res?['versionName'] as String? ?? '1.2.0',
-        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 3,
+        versionName: res?['versionName'] as String? ?? '1.2.1',
+        versionCode: (res?['versionCode'] as num?)?.toInt() ?? 4,
       );
     } catch (_) {
-      return (versionName: '1.2.0', versionCode: 3);
+      return (versionName: '1.2.1', versionCode: 4);
     }
   }
 

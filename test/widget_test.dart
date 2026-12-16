@@ -19,10 +19,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('TokoAra'), findsOneWidget);
-    expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Kasir'), findsOneWidget);
-    expect(find.text('Pelanggan'), findsOneWidget);
+    expect(find.text('Masuk Sebagai'), findsNothing);
 
+    await tester.enterText(find.byKey(const Key('login_username_field')), 'admin');
+    await tester.enterText(find.byKey(const Key('login_password_field')), 'admin');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk ke TokoAra'));
     await tester.pumpAndSettle();
 
@@ -43,10 +43,8 @@ void main() {
     await tester.pumpWidget(const TokoAraApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Pelanggan'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Reseller'));
-    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('login_username_field')), 'reseler');
+    await tester.enterText(find.byKey(const Key('login_password_field')), 'reseler');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk ke TokoAra'));
     await tester.pumpAndSettle();
 
