@@ -95,7 +95,7 @@ class _HomeShellState extends State<HomeShell> {
         title: const Text('Keluar Aplikasi?'),
         content: Text(
           store.isLoggedIn
-              ? 'Semua data transaksi & produk tersimpan otomatis. Apakah Anda yakin ingin keluar dari GSI?'
+              ? 'Semua data tersimpan otomatis. Jika keluar, Anda wajib login lagi saat membuka GSI kembali.'
               : 'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
         ),
         actions: [
@@ -114,6 +114,13 @@ class _HomeShellState extends State<HomeShell> {
     _exitDialogOpen = false;
 
     if (shouldExit == true) {
+      if (store.isLoggedIn) {
+        if (mounted) {
+          setState(() => _currentIndex = 0);
+        }
+        _customerTabNotifier.value = 0;
+        await store.logout();
+      }
       await ExitGuardService.exitApp();
     } else {
       ExitGuardService.ensureGuard();

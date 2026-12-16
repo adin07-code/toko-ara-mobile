@@ -188,9 +188,10 @@ void main() {
     final goodRestore = await store2.restoreFromVerifiedBackupJson(backupJson);
     expect(goodRestore.ok, isTrue);
 
-    // 5. Simulate app restart/update -> orders & data persist intact!
+    // 5. Simulate app restart/update -> orders & data persist intact, and login is required again!
     final storeAfterUpdate = StoreProvider();
     await storeAfterUpdate.init();
+    expect(storeAfterUpdate.isLoggedIn, isFalse);
     expect(
       storeAfterUpdate.orders.any((o) => o.orderNo == ord.orderNo),
       isTrue,

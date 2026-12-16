@@ -401,21 +401,10 @@ class StoreProvider extends ChangeNotifier {
       await _persist();
     }
 
-    final savedUsername = prefs.getString(_sessionUserKey);
-    if (savedUsername != null && savedUsername.isNotEmpty) {
-      final matched = _users.where(
-        (u) => u.username.toLowerCase() == savedUsername.toLowerCase(),
-      );
-      if (matched.isNotEmpty) {
-        _currentUser = matched.first;
-        _operatorName = _currentUser!.username.toUpperCase();
-        if (_currentUser!.isPelanggan &&
-            _currentUser!.linkedCustomerId != null &&
-            _customers.any((c) => c.id == _currentUser!.linkedCustomerId)) {
-          _selectedCustomerId = _currentUser!.linkedCustomerId!;
-        }
-      }
-    }
+    // Demi keamanan: setiap aplikasi dibuka ulang wajib login kembali (tidak auto-login),
+    // namun seluruh database (produk, transaksi, akun, pesanan) tetap tersimpan utuh.
+    await prefs.remove(_sessionUserKey);
+    _currentUser = null;
 
     _initialized = true;
     notifyListeners();
@@ -1410,7 +1399,7 @@ class StoreProvider extends ChangeNotifier {
     }
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_sessionUserKey, logged.username);
+    await prefs.remove(_sessionUserKey);
     await _persist();
     notifyListeners();
     return true;
@@ -1572,7 +1561,7 @@ class StoreProvider extends ChangeNotifier {
     );
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_sessionUserKey, newUser.username);
+    await prefs.remove(_sessionUserKey);
     await _persist();
     notifyListeners();
     return (
