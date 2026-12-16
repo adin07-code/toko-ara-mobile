@@ -1,0 +1,70 @@
+name: Build & Deploy Toko Ara POS to Hostinger
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    name: Test, Build Web & APK, Deploy Hostinger
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Flutter Web (Release)
+        run: flutter build web --release --base-href "/"
+
+      - name: Build Android APK (Release)
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact to GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: TokoAraPOS-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Assemble Hostinger Deploy Package
+        run: |
+          mkdir -p hostinger_dist/downloads
+          cp -r build/web/* hostinger_dist/
+          cp hostinger_public/.htaccess hostinger_dist/.htaccess
+          cp hostinger_public/download.html hostinger_dist/download.html
+          cp -r hostinger_backend/api hostinger_dist/api
+          cp build/app/outputs/flutter-apk/app-release.apk hostinger_dist/downloads/TokoAraPOS-v1.0.0-release.apk
+
+      - name: Deploy to Hostinger (toko.adinnugraha.site) via FTP
+        if: ${{ secrets.HOSTINGER_FTP_SERVER != '' && secrets.HOSTINGER_FTP_USERNAME != '' && secrets.HOSTINGER_FTP_PASSWORD != '' }}
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
+          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          local-dir: ./hostinger_dist/
+          server-dir: ${{ secrets.HOSTINGER_FTP_DIR || '/' }}
+          exclude: |
+            **/.git*
+            api/config.php
+            api/storage/**

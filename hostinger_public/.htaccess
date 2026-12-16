@@ -1,0 +1,21 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Paksa HTTPS agar koneksi aplikasi & API selalu terenkripsi
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Jangan rewrite endpoint API, file APK downloads, atau download.html
+    RewriteRule ^api/ - [L]
+    RewriteRule ^downloads/ - [L]
+    RewriteRule ^download\.html$ - [L]
+
+    # Flutter Web SPA fallback
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_mime.c>
+    AddType application/vnd.android.package-archive .apk
+</IfModule>
