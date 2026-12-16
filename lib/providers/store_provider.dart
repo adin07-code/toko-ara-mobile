@@ -409,6 +409,11 @@ class StoreProvider extends ChangeNotifier {
       if (matched.isNotEmpty) {
         _currentUser = matched.first;
         _operatorName = _currentUser!.username.toUpperCase();
+        if (_currentUser!.isPelanggan &&
+            _currentUser!.linkedCustomerId != null &&
+            _customers.any((c) => c.id == _currentUser!.linkedCustomerId)) {
+          _selectedCustomerId = _currentUser!.linkedCustomerId!;
+        }
       }
     }
 
@@ -421,15 +426,8 @@ class StoreProvider extends ChangeNotifier {
     _users = _users.map((u) {
       if (!u.password.startsWith(SecurityService.hashPrefix)) {
         changed = true;
-        return AppUser(
-          id: u.id,
-          username: u.username,
+        return u.copyWith(
           password: SecurityService.hashPassword(u.username, u.password),
-          fullName: u.fullName,
-          role: u.role,
-          defaultBranch: u.defaultBranch,
-          customerLevel: u.customerLevel,
-          linkedCustomerId: u.linkedCustomerId,
         );
       }
       return u;
@@ -1485,16 +1483,279 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<AppUser> get pendingResellerApplications => _users
+      .where((u) => u.isPelanggan && u.resellerStatus == ResellerStatus.pending)
+      .toList();
+
+  List<AppUser> get allResellerApplications => _users
+      .where(
+        (u) =>
+            u.isPelanggan &&
+            (u.resellerStatus == ResellerStatus.pending ||
+                u.resellerStatus == ResellerStatus.approved ||
+                u.resellerStatus == ResellerStatus.rejected),
+      )
+      .toList();
+
+  Future<({bool ok, String message})> registerBuyer({
+    required String fullName,
+    required String phone,
+    required String address,
+    required String username,
+    required String password,
+  }) async {
+    final cleanName = fullName.trim();
+    final cleanPhone = phone.trim();
+    final cleanAddr = address.trim();
+    final cleanUser = username.trim().toLowerCase();
+    final cleanPass = password.trim();
+
+    if (cleanName.isEmpty || cleanPhone.isEmpty || cleanAddr.isEmpty) {
+      return (ok: false, message: 'Nama lengkap, No. HP, dan Alamat wajib diisi.');
+    }
+    if (cleanUser.length < 3 || cleanUser.contains(' ')) {
+      return (
+        ok: false,
+        message: 'Username minimal 3 karakter dan tidak boleh mengandung spasi.',
+      );
+    }
+    if (cleanPass.length < 4) {
+      return (ok: false, message: 'Password minimal 4 karakter.');
+    }
+    if (_users.any((u) => u.username.toLowerCase() == cleanUser)) {
+      return (
+        ok: false,
+        message: 'Username "$cleanUser" sudah terdaftar. Gunakan username lain.',
+      );
+    }
+
+    final now = DateTime.now();
+    final custId = 'cust-reg-${now.millisecondsSinceEpoch}';
+    final custCode =
+        'BUY-${(now.millisecondsSinceEpoch % 100000).toString().padLeft(5, '0')}';
+
+    final newCustomer = Customer(
+      id: custId,
+      kode: custCode,
+      nama: cleanName.toUpperCase(),
+      alamat: cleanAddr,
+      telepon: cleanPhone,
+      priceTier: PriceTier.umum,
+    );
+    _customers.add(newCustomer);
+
+    final newUser = AppUser(
+      id: 'usr-reg-${now.millisecondsSinceEpoch}',
+      username: cleanUser,
+      password: SecurityService.hashPassword(cleanUser, cleanPass),
+      fullName: cleanName.toUpperCase(),
+      role: UserRole.pelanggan,
+      defaultBranch: 'ARA-SATU',
+      customerLevel: PriceTier.umum,
+      linkedCustomerId: custId,
+      isMember: false,
+      phone: cleanPhone,
+      address: cleanAddr,
+      resellerStatus: ResellerStatus.none,
+    );
+    _users.add(newUser);
+
+    _currentUser = newUser;
+    _operatorName = newUser.username.toUpperCase();
+    _selectedCustomerId = custId;
+    _cart.clear();
+
+    _recordSecurityLog(
+      event: 'USER_REGISTER',
+      actor: cleanUser.toUpperCase(),
+      detail: 'Registrasi akun pembeli baru ($cleanName)',
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_sessionUserKey, newUser.username);
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Registrasi berhasil! Selamat datang di TokoAra, $cleanName.',
+    );
+  }
+
+  Future<({bool ok, String message})> activateMembership({
+    required String phone,
+    required String address,
+  }) async {
+    final user = _currentUser;
+    if (user == null || !user.isPelanggan) {
+      return (ok: false, message: 'Hanya akun pembeli yang dapat mendaftar Member.');
+    }
+    final cleanPhone = phone.trim();
+    final cleanAddr = address.trim();
+    if (cleanPhone.isEmpty || cleanAddr.isEmpty) {
+      return (ok: false, message: 'No. HP dan Alamat wajib diisi untuk kartu Member.');
+    }
+
+    final now = DateTime.now();
+    final memberNo = user.memberNo ??
+        'MBR-${now.year % 100}${now.month.toString().padLeft(2, '0')}${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
+
+    final updated = user.copyWith(
+      isMember: true,
+      memberNo: memberNo,
+      phone: cleanPhone,
+      address: cleanAddr,
+    );
+
+    _replaceCurrentUser(updated);
+    _syncLinkedCustomer(
+      updated,
+      alamat: cleanAddr,
+      telepon: cleanPhone,
+    );
+
+    _recordSecurityLog(
+      event: 'MEMBER_JOIN',
+      actor: updated.username.toUpperCase(),
+      detail: 'Aktivasi Member TokoAra ($memberNo)',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Selamat! Anda resmi menjadi Member TokoAra ($memberNo).',
+    );
+  }
+
+  Future<({bool ok, String message})> submitResellerApplication({
+    required String storeName,
+    required String storeAddress,
+    required String storePhone,
+    required String businessType,
+    String note = '',
+  }) async {
+    final user = _currentUser;
+    if (user == null || !user.isPelanggan) {
+      return (ok: false, message: 'Akun tidak valid.');
+    }
+    if (!user.isMember) {
+      return (
+        ok: false,
+        message: 'Silakan daftar menjadi Member terlebih dahulu sebelum mengajukan Reseller.',
+      );
+    }
+    final cleanStore = storeName.trim();
+    final cleanAddr = storeAddress.trim();
+    final cleanPhone = storePhone.trim();
+    final cleanType = businessType.trim().isEmpty ? 'Warung Sembako' : businessType.trim();
+
+    if (cleanStore.isEmpty || cleanAddr.isEmpty || cleanPhone.isEmpty) {
+      return (
+        ok: false,
+        message: 'Nama Toko, Alamat Toko, dan No. HP/WA Toko wajib diisi.',
+      );
+    }
+
+    final updated = user.copyWith(
+      resellerStatus: ResellerStatus.pending,
+      storeName: cleanStore,
+      storeAddress: cleanAddr,
+      storePhone: cleanPhone,
+      businessType: cleanType,
+      resellerNote: note.trim(),
+      resellerAppliedAt: DateTime.now(),
+    );
+
+    _replaceCurrentUser(updated);
+    _recordSecurityLog(
+      event: 'RESELLER_APPLY',
+      actor: updated.username.toUpperCase(),
+      detail: 'Pengajuan Reseller: $cleanStore ($cleanType) - $cleanAddr',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Menunggu persetujuan Admin.',
+    );
+  }
+
+  Future<void> reviewResellerApplication({
+    required String userId,
+    required bool approve,
+  }) async {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) return;
+    final target = _users[idx];
+    final updated = approve
+        ? target.copyWith(
+            isMember: true,
+            customerLevel: PriceTier.reseler,
+            resellerStatus: ResellerStatus.approved,
+          )
+        : target.copyWith(resellerStatus: ResellerStatus.rejected);
+
+    _users[idx] = updated;
+    if (_currentUser?.id == updated.id) {
+      _currentUser = updated;
+    }
+
+    if (approve) {
+      _syncLinkedCustomer(
+        updated,
+        nama: updated.storeName.isNotEmpty
+            ? updated.storeName.toUpperCase()
+            : updated.fullName,
+        alamat: updated.storeAddress.isNotEmpty
+            ? updated.storeAddress
+            : updated.address,
+        telepon: updated.storePhone.isNotEmpty
+            ? updated.storePhone
+            : updated.phone,
+        priceTier: PriceTier.reseler,
+      );
+    }
+
+    _recordSecurityLog(
+      event: approve ? 'RESELLER_APPROVED' : 'RESELLER_REJECTED',
+      detail: approve
+          ? 'Menyetujui Reseller ${updated.storeName} (${updated.username})'
+          : 'Menolak pengajuan Reseller ${updated.storeName} (${updated.username})',
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  void _replaceCurrentUser(AppUser updated) {
+    final idx = _users.indexWhere((u) => u.id == updated.id);
+    if (idx != -1) {
+      _users[idx] = updated;
+    }
+    _currentUser = updated;
+  }
+
+  void _syncLinkedCustomer(
+    AppUser user, {
+    String? nama,
+    String? alamat,
+    String? telepon,
+    PriceTier? priceTier,
+  }) {
+    final cid = user.linkedCustomerId;
+    if (cid == null) return;
+    final cIdx = _customers.indexWhere((c) => c.id == cid);
+    if (cIdx == -1) return;
+    _customers[cIdx] = _customers[cIdx].copyWith(
+      nama: nama,
+      alamat: alamat,
+      telepon: telepon,
+      priceTier: priceTier,
+    );
+  }
+
   Future<void> addUser(AppUser user) async {
-    final securedUser = AppUser(
-      id: user.id,
+    final securedUser = user.copyWith(
       username: user.username.trim().toLowerCase(),
       password: SecurityService.hashPassword(user.username, user.password),
-      fullName: user.fullName,
-      role: user.role,
-      defaultBranch: user.defaultBranch,
-      customerLevel: user.customerLevel,
-      linkedCustomerId: user.linkedCustomerId,
     );
     _users.add(securedUser);
     _recordSecurityLog(

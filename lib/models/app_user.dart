@@ -16,6 +16,23 @@ enum UserRole {
   }
 }
 
+enum ResellerStatus {
+  none('BELUM MENGAJUKAN'),
+  pending('MENUNGGU PERSETUJUAN'),
+  approved('RESELLER AKTIF'),
+  rejected('DITOLAK');
+
+  final String label;
+  const ResellerStatus(this.label);
+
+  static ResellerStatus fromString(String? value) {
+    return ResellerStatus.values.firstWhere(
+      (e) => e.name == value || e.label == value,
+      orElse: () => ResellerStatus.none,
+    );
+  }
+}
+
 class AppUser {
   final String id;
   final String username;
@@ -25,6 +42,17 @@ class AppUser {
   final String defaultBranch;
   final PriceTier customerLevel;
   final String? linkedCustomerId;
+  final bool isMember;
+  final String? memberNo;
+  final String phone;
+  final String address;
+  final ResellerStatus resellerStatus;
+  final String storeName;
+  final String storeAddress;
+  final String storePhone;
+  final String businessType;
+  final String resellerNote;
+  final DateTime? resellerAppliedAt;
 
   const AppUser({
     required this.id,
@@ -35,14 +63,76 @@ class AppUser {
     this.defaultBranch = 'ARA-SATU',
     this.customerLevel = PriceTier.umum,
     this.linkedCustomerId,
+    this.isMember = false,
+    this.memberNo,
+    this.phone = '',
+    this.address = '',
+    this.resellerStatus = ResellerStatus.none,
+    this.storeName = '',
+    this.storeAddress = '',
+    this.storePhone = '',
+    this.businessType = '',
+    this.resellerNote = '',
+    this.resellerAppliedAt,
   });
 
   bool get isAdmin => role == UserRole.admin;
   bool get isKasir => role == UserRole.kasir;
   bool get isPelanggan => role == UserRole.pelanggan;
+  bool get isActiveReseller =>
+      customerLevel == PriceTier.reseler || customerLevel == PriceTier.khusus;
 
-  String get roleDisplay =>
-      isPelanggan ? 'PELANGGAN (${customerLevel.label})' : role.label;
+  String get roleDisplay {
+    if (!isPelanggan) return role.label;
+    if (customerLevel == PriceTier.khusus) return 'MEMBER VIP KHUSUS';
+    if (customerLevel == PriceTier.reseler) return 'RESELLER AKTIF';
+    if (isMember) return 'MEMBER TOKOARA';
+    return 'PEMBELI';
+  }
+
+  AppUser copyWith({
+    String? id,
+    String? username,
+    String? password,
+    String? fullName,
+    UserRole? role,
+    String? defaultBranch,
+    PriceTier? customerLevel,
+    String? linkedCustomerId,
+    bool? isMember,
+    String? memberNo,
+    String? phone,
+    String? address,
+    ResellerStatus? resellerStatus,
+    String? storeName,
+    String? storeAddress,
+    String? storePhone,
+    String? businessType,
+    String? resellerNote,
+    DateTime? resellerAppliedAt,
+  }) {
+    return AppUser(
+      id: id ?? this.id,
+      username: username ?? this.username,
+      password: password ?? this.password,
+      fullName: fullName ?? this.fullName,
+      role: role ?? this.role,
+      defaultBranch: defaultBranch ?? this.defaultBranch,
+      customerLevel: customerLevel ?? this.customerLevel,
+      linkedCustomerId: linkedCustomerId ?? this.linkedCustomerId,
+      isMember: isMember ?? this.isMember,
+      memberNo: memberNo ?? this.memberNo,
+      phone: phone ?? this.phone,
+      address: address ?? this.address,
+      resellerStatus: resellerStatus ?? this.resellerStatus,
+      storeName: storeName ?? this.storeName,
+      storeAddress: storeAddress ?? this.storeAddress,
+      storePhone: storePhone ?? this.storePhone,
+      businessType: businessType ?? this.businessType,
+      resellerNote: resellerNote ?? this.resellerNote,
+      resellerAppliedAt: resellerAppliedAt ?? this.resellerAppliedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -53,18 +143,51 @@ class AppUser {
         'defaultBranch': defaultBranch,
         'customerLevel': customerLevel.name,
         'linkedCustomerId': linkedCustomerId,
+        'isMember': isMember,
+        'memberNo': memberNo,
+        'phone': phone,
+        'address': address,
+        'resellerStatus': resellerStatus.name,
+        'storeName': storeName,
+        'storeAddress': storeAddress,
+        'storePhone': storePhone,
+        'businessType': businessType,
+        'resellerNote': resellerNote,
+        'resellerAppliedAt': resellerAppliedAt?.toIso8601String(),
       };
 
-  factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
-        id: json['id'] as String,
-        username: json['username'] as String,
-        password: json['password'] as String,
-        fullName: json['fullName'] as String? ?? json['username'] as String,
-        role: UserRole.fromString(json['role'] as String?),
-        defaultBranch: json['defaultBranch'] as String? ?? 'ARA-SATU',
-        customerLevel: PriceTier.fromString(json['customerLevel'] as String?),
-        linkedCustomerId: json['linkedCustomerId'] as String?,
-      );
+  factory AppUser.fromJson(Map<String, dynamic> json) {
+    final level = PriceTier.fromString(json['customerLevel'] as String?);
+    final defaultMember = level != PriceTier.umum;
+    final defaultResellerStatus = level != PriceTier.umum
+        ? ResellerStatus.approved
+        : ResellerStatus.none;
+    return AppUser(
+      id: json['id'] as String,
+      username: json['username'] as String,
+      password: json['password'] as String,
+      fullName: json['fullName'] as String? ?? json['username'] as String,
+      role: UserRole.fromString(json['role'] as String?),
+      defaultBranch: json['defaultBranch'] as String? ?? 'ARA-SATU',
+      customerLevel: level,
+      linkedCustomerId: json['linkedCustomerId'] as String?,
+      isMember: json['isMember'] as bool? ?? defaultMember,
+      memberNo: json['memberNo'] as String?,
+      phone: json['phone'] as String? ?? '',
+      address: json['address'] as String? ?? '',
+      resellerStatus: json['resellerStatus'] != null
+          ? ResellerStatus.fromString(json['resellerStatus'] as String?)
+          : defaultResellerStatus,
+      storeName: json['storeName'] as String? ?? '',
+      storeAddress: json['storeAddress'] as String? ?? '',
+      storePhone: json['storePhone'] as String? ?? '',
+      businessType: json['businessType'] as String? ?? '',
+      resellerNote: json['resellerNote'] as String? ?? '',
+      resellerAppliedAt: json['resellerAppliedAt'] != null
+          ? DateTime.tryParse(json['resellerAppliedAt'] as String)
+          : null,
+    );
+  }
 }
 
 class AttendanceRecord {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
@@ -65,6 +66,15 @@ class TransactionsMenuScreen extends StatelessWidget {
           icon: Icons.payments_rounded,
           color: Colors.red.shade700,
           onTap: () => _openPayablesSheet(context, store),
+        ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Pengajuan Reseller',
+          subtitle:
+              '${store.pendingResellerApplications.length} pengajuan menunggu persetujuan',
+          icon: Icons.storefront_rounded,
+          color: Colors.amber.shade800,
+          onTap: () => _openResellerReviewSheet(context, store),
         ),
       _MenuAction(
         title: 'Pesanan Pelanggan (Order)',
@@ -1065,6 +1075,205 @@ class TransactionsMenuScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+  Future<void> _openResellerReviewSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          final apps = st.allResellerApplications;
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            maxChildSize: 0.92,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Pengajuan Reseller Member',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Setujui pengajuan member agar harga grosir Reseller otomatis aktif di akun mereka.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: apps.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada pengajuan Reseller.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: apps.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, idx) {
+                              final u = apps[idx];
+                              final isPending =
+                                  u.resellerStatus == ResellerStatus.pending;
+                              final isApproved =
+                                  u.resellerStatus == ResellerStatus.approved;
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              u.storeName.isNotEmpty
+                                                  ? u.storeName
+                                                  : u.fullName,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 14.5,
+                                              ),
+                                            ),
+                                          ),
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              u.resellerStatus.label,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                color: isApproved
+                                                    ? const Color(0xFF047857)
+                                                    : (isPending
+                                                        ? Colors.amber.shade900
+                                                        : AppTheme.primaryRed),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Pemilik: ${u.fullName} (@${u.username})${u.memberNo != null ? " • ${u.memberNo}" : ""}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Usaha: ${u.businessType.isEmpty ? "-" : u.businessType}\nAlamat: ${u.storeAddress.isEmpty ? u.address : u.storeAddress}\nNo. HP: ${u.storePhone.isEmpty ? u.phone : u.storePhone}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade700,
+                                        ),
+                                      ),
+                                      if (u.resellerNote.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Catatan: ${u.resellerNote}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontStyle: FontStyle.italic,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                      if (isPending) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                onPressed: () async {
+                                                  await st
+                                                      .reviewResellerApplication(
+                                                    userId: u.id,
+                                                    approve: false,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          'Pengajuan ${u.storeName} ditolak.',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                                child: const Text('Tolak'),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: ElevatedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 18,
+                                                ),
+                                                label: const Text('Setujui'),
+                                                onPressed: () async {
+                                                  await st
+                                                      .reviewResellerApplication(
+                                                    userId: u.id,
+                                                    approve: true,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          '${u.storeName} resmi aktif sebagai Reseller!',
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

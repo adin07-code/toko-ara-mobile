@@ -135,9 +135,9 @@ class _HomeShellState extends State<HomeShell> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Logout / Ganti Operator?'),
+        title: const Text('Keluar dari Akun?'),
         content: Text(
-          'Operator ${store.currentUser?.fullName ?? store.operatorName} akan dicatat pulang shift dan kembali ke layar Log on.',
+          'Apakah Anda yakin ingin keluar? Operator ${store.currentUser?.fullName ?? store.operatorName} akan dicatat pulang shift dan kembali ke halaman Masuk.',
         ),
         actions: [
           TextButton(
@@ -146,7 +146,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Logout'),
+            child: const Text('Ya, Keluar'),
           ),
         ],
       ),

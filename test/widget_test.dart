@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toko_ara_mobile/main.dart';
+import 'package:toko_ara_mobile/models/app_user.dart';
 import 'package:toko_ara_mobile/models/product.dart';
 import 'package:toko_ara_mobile/providers/store_provider.dart';
 import 'package:toko_ara_mobile/services/rust_pos_engine.dart';
@@ -20,10 +21,12 @@ void main() {
 
     expect(find.text('TokoAra'), findsOneWidget);
     expect(find.text('Masuk Sebagai'), findsNothing);
+    expect(find.widgetWithText(ElevatedButton, 'Masuk'), findsOneWidget);
+    expect(find.byKey(const Key('login_register_button')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('login_username_field')), 'admin');
     await tester.enterText(find.byKey(const Key('login_password_field')), 'admin');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk ke TokoAra'));
+    await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard TOKO SEMBAKO'), findsOneWidget);
@@ -37,7 +40,7 @@ void main() {
     expect(find.text('ABC ALKALINE A3'), findsWidgets);
   });
 
-  testWidgets('Pelanggan Reseller sees customer shopping portal with level price', (
+  testWidgets('Pelanggan Reseller sees customer portal & logout shows popup', (
     tester,
   ) async {
     await tester.pumpWidget(const TokoAraApp());
@@ -45,12 +48,77 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('login_username_field')), 'reseler');
     await tester.enterText(find.byKey(const Key('login_password_field')), 'reseler');
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Masuk ke TokoAra'));
+    await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Member Level RESELER'), findsOneWidget);
     expect(find.text('Belanja'), findsOneWidget);
     expect(find.text('Pesanan Saya'), findsOneWidget);
+
+    // Tap logout icon -> confirmation popup must appear!
+    await tester.tap(find.byKey(const Key('customer_logout_icon')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keluar dari Akun?'), findsOneWidget);
+    expect(find.text('Ya, Keluar'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('confirm_logout_yes_button')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ElevatedButton, 'Masuk'), findsOneWidget);
+  });
+
+  test('Buyer Register -> Join Member -> Apply Reseller -> Admin Approval flow', () async {
+    final store = StoreProvider();
+    await store.init();
+
+    // 1. Register new buyer account
+    final reg = await store.registerBuyer(
+      fullName: 'Budi Santoso',
+      phone: '081234567890',
+      address: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+      username: 'budi',
+      password: 'budi123',
+    );
+    expect(reg.ok, isTrue);
+    expect(store.isLoggedIn, isTrue);
+    expect(store.isPelanggan, isTrue);
+    expect(store.currentUser!.isMember, isFalse);
+
+    // Cannot apply reseller before becoming Member
+    final earlyReseller = await store.submitResellerApplication(
+      storeName: 'Warung Budi',
+      storeAddress: 'Jl. HZ Mustofa No. 12',
+      storePhone: '081234567890',
+      businessType: 'Warung Sembako',
+    );
+    expect(earlyReseller.ok, isFalse);
+
+    // 2. Activate Membership inside buyer account
+    final memberRes = await store.activateMembership(
+      phone: '081234567890',
+      address: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+    );
+    expect(memberRes.ok, isTrue);
+    expect(store.currentUser!.isMember, isTrue);
+    expect(store.currentUser!.memberNo, isNotNull);
+
+    // 3. Submit Reseller application (nama toko, alamat, jenis usaha, no WA)
+    final applyRes = await store.submitResellerApplication(
+      storeName: 'Warung Budi Makmur',
+      storeAddress: 'Jl. HZ Mustofa No. 12, Tasikmalaya',
+      storePhone: '081234567890',
+      businessType: 'Warung Sembako',
+      note: 'Belanja rutin mingguan',
+    );
+    expect(applyRes.ok, isTrue);
+    expect(store.currentUser!.resellerStatus, ResellerStatus.pending);
+    expect(store.pendingResellerApplications.length, 1);
+
+    // 4. Admin approves reseller -> buyer level upgrades to RESELER
+    final budiId = store.currentUser!.id;
+    await store.reviewResellerApplication(userId: budiId, approve: true);
+    expect(store.currentUser!.customerLevel, PriceTier.reseler);
+    expect(store.currentUser!.resellerStatus, ResellerStatus.approved);
+    expect(store.activeCustomer.priceTier, PriceTier.reseler);
   });
 
   test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {

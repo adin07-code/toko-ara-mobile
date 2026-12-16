@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_user.dart';
 import '../models/product.dart';
 import '../providers/store_provider.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +16,15 @@ class CustomerPortalScreen extends StatefulWidget {
 }
 
 class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
+  static const List<String> _businessTypes = [
+    'Warung Sembako',
+    'Toko Kelontong',
+    'Kantin / Kafe',
+    'Online Shop',
+    'Agen / Grosir',
+    'Lainnya',
+  ];
+
   int _tabIndex = 0;
   String _search = '';
   String _selectedGroup = 'SEMUA';
@@ -30,15 +40,354 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     }
   }
 
-  String _levelDescription(PriceTier tier) {
+  String _levelDescription(AppUser user, PriceTier tier) {
     switch (tier) {
       case PriceTier.umum:
-        return 'Level Reguler • Harga Eceran TokoAra';
+        return user.isMember
+            ? 'Member Aktif • Bisa mengajukan jadi Reseller'
+            : 'Akun Pembeli • Daftar Member di tab Akun';
       case PriceTier.reseler:
         return 'Level Reseller • Harga Khusus Mitra Warung';
       case PriceTier.khusus:
         return 'Level VIP Khusus • Harga Grosir Terbaik';
     }
+  }
+
+  Future<void> _confirmLogout(BuildContext context, StoreProvider store) async {
+    HapticFeedback.lightImpact();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Akun?'),
+        content: Text(
+          'Apakah Anda yakin ingin keluar dari akun ${store.currentUser?.fullName ?? 'TokoAra'}? Data pesanan dan keranjang Anda tetap aman.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            key: const Key('confirm_logout_yes_button'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await store.logout();
+    }
+  }
+
+  Future<void> _openJoinMemberSheet(
+    BuildContext context,
+    StoreProvider store,
+    AppUser user,
+  ) async {
+    HapticFeedback.selectionClick();
+    final customer = store.activeCustomer;
+    final phoneCtrl = TextEditingController(
+      text: user.phone.isNotEmpty
+          ? user.phone
+          : (customer.telepon == '-' ? '' : customer.telepon),
+    );
+    final addressCtrl = TextEditingController(
+      text: user.address.isNotEmpty
+          ? user.address
+          : (customer.alamat == '-' ? '' : customer.alamat),
+    );
+    String? err;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Daftar Jadi Member TokoAra',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Lengkapi data berikut untuk mengaktifkan Kartu Member Digital dan membuka fitur pengajuan Reseller.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('member_phone_field'),
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'No. HP / WhatsApp Aktif',
+                    prefixIcon: Icon(
+                      Icons.phone_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('member_address_field'),
+                  controller: addressCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Alamat Lengkap',
+                    prefixIcon: Icon(
+                      Icons.location_on_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    err!,
+                    style: const TextStyle(
+                      color: AppTheme.primaryRed,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  key: const Key('member_confirm_button'),
+                  icon: const Icon(Icons.verified_rounded),
+                  label: const Text('Aktifkan Member Sekarang'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () async {
+                    final res = await store.activateMembership(
+                      phone: phoneCtrl.text,
+                      address: addressCtrl.text,
+                    );
+                    if (!ctx.mounted) return;
+                    if (res.ok) {
+                      Navigator.pop(ctx);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                      }
+                    } else {
+                      setSheetState(() => err = res.message);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openResellerRegisterSheet(
+    BuildContext context,
+    StoreProvider store,
+    AppUser user,
+  ) async {
+    HapticFeedback.selectionClick();
+    final storeNameCtrl = TextEditingController(text: user.storeName);
+    final storeAddrCtrl = TextEditingController(
+      text: user.storeAddress.isNotEmpty ? user.storeAddress : user.address,
+    );
+    final storePhoneCtrl = TextEditingController(
+      text: user.storePhone.isNotEmpty ? user.storePhone : user.phone,
+    );
+    final noteCtrl = TextEditingController(text: user.resellerNote);
+    String selectedType = _businessTypes.contains(user.businessType)
+        ? user.businessType
+        : _businessTypes.first;
+    String? err;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Registrasi Pengajuan Reseller',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Isi data toko/usaha Anda untuk mendaftar sebagai Reseller TokoAra dan menikmati harga khusus grosir.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('reseller_store_name_field'),
+                  controller: storeNameCtrl,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Toko / Warung',
+                    hintText: 'Contoh: Warung Maju Jaya',
+                    prefixIcon: Icon(
+                      Icons.storefront_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Jenis Usaha',
+                    prefixIcon: Icon(
+                      Icons.category_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                  items: _businessTypes
+                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setSheetState(() => selectedType = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('reseller_store_address_field'),
+                  controller: storeAddrCtrl,
+                  maxLines: 2,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Alamat Lengkap Toko',
+                    hintText: 'Contoh: Jl. Pasar Cikurubuk No. 14',
+                    prefixIcon: Icon(
+                      Icons.location_on_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('reseller_store_phone_field'),
+                  controller: storePhoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'No. HP / WhatsApp Toko',
+                    hintText: 'Contoh: 085212345678',
+                    prefixIcon: Icon(
+                      Icons.phone_outlined,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('reseller_note_field'),
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Catatan Tambahan (Opsional)',
+                    hintText: 'Estimasi belanja mingguan / info usaha',
+                    prefixIcon: Icon(
+                      Icons.notes_rounded,
+                      color: AppTheme.primaryRed,
+                    ),
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    err!,
+                    style: const TextStyle(
+                      color: AppTheme.primaryRed,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  key: const Key('reseller_submit_button'),
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('Kirim Pengajuan Reseller'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () async {
+                    final res = await store.submitResellerApplication(
+                      storeName: storeNameCtrl.text,
+                      storeAddress: storeAddrCtrl.text,
+                      storePhone: storePhoneCtrl.text,
+                      businessType: selectedType,
+                      note: noteCtrl.text,
+                    );
+                    if (!ctx.mounted) return;
+                    if (res.ok) {
+                      Navigator.pop(ctx);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                      }
+                    } else {
+                      setSheetState(() => err = res.message);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickProductUnit(
@@ -87,7 +436,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             const SizedBox(height: 12),
             ...product.units.map((u) {
               final levelPrice = u.priceForTier(tier);
-              final showStrike = tier != PriceTier.umum && u.hargaUmum > levelPrice;
+              final showStrike =
+                  tier != PriceTier.umum && u.hargaUmum > levelPrice;
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
@@ -153,7 +503,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           if (st.cart.isEmpty) {
             return const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('Keranjang belanja kosong.', textAlign: TextAlign.center),
+              child:
+                  Text('Keranjang belanja kosong.', textAlign: TextAlign.center),
             );
           }
           return DraggableScrollableSheet(
@@ -206,17 +557,27 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                               children: [
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.remove_circle_outline, color: AppTheme.primaryRed),
-                                  onPressed: () => st.updateCartQty(idx, item.qty - 1),
+                                  icon: const Icon(
+                                    Icons.remove_circle_outline,
+                                    color: AppTheme.primaryRed,
+                                  ),
+                                  onPressed: () =>
+                                      st.updateCartQty(idx, item.qty - 1),
                                 ),
                                 Text(
                                   '${item.qty}',
-                                  style: const TextStyle(fontWeight: FontWeight.w900),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                  ),
                                 ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.add_circle_outline, color: AppTheme.primaryRed),
-                                  onPressed: () => st.updateCartQty(idx, item.qty + 1),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    color: AppTheme.primaryRed,
+                                  ),
+                                  onPressed: () =>
+                                      st.updateCartQty(idx, item.qty + 1),
                                 ),
                               ],
                             ),
@@ -291,113 +652,152 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     final badgeColor = _levelBadgeColor(tier);
 
     final pages = [
-      _buildShopTab(context, store, tier, badgeColor),
+      _buildShopTab(context, store, user, tier, badgeColor),
       _buildOrdersTab(store),
-      _buildProfileTab(context, store, tier, badgeColor),
+      _buildProfileTab(context, store, user, tier, badgeColor),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        flexibleSpace: Container(
-          decoration: BoxDecoration(
-            gradient: isDark
-                ? AppTheme.darkRedHeroGradient
-                : AppTheme.redHeroGradient,
-          ),
-        ),
-        title: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white30, width: 1.2),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_tabIndex != 0) {
+          setState(() => _tabIndex = 0);
+          return;
+        }
+        final shouldExit = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Keluar Aplikasi?'),
+            content: const Text(
+              'Apakah Anda yakin ingin keluar dari aplikasi TokoAra?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Batal'),
               ),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/images/logo_gsi.png',
-                  fit: BoxFit.cover,
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Ya, Keluar'),
+              ),
+            ],
+          ),
+        );
+        if (shouldExit == true) {
+          await SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          flexibleSpace: Container(
+            decoration: BoxDecoration(
+              gradient: isDark
+                  ? AppTheme.darkRedHeroGradient
+                  : AppTheme.redHeroGradient,
+            ),
+          ),
+          title: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white30, width: 1.2),
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/images/logo_gsi.png',
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('TokoAra', style: TextStyle(fontWeight: FontWeight.w900)),
-                  Text(
-                    '${user.fullName} • Level ${tier.label}',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.white70),
-                  ),
-                ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'TokoAra',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    Text(
+                      '${user.fullName} • ${user.roleDisplay}',
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                  ],
+                ),
               ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
+              icon: Icon(
+                isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+              ),
+              onPressed: () => store.toggleDarkMode(),
+            ),
+            IconButton(
+              key: const Key('customer_logout_icon'),
+              tooltip: 'Keluar',
+              icon: const Icon(Icons.logout_rounded),
+              onPressed: () => _confirmLogout(context, store),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
-            icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-            onPressed: () => store.toggleDarkMode(),
-          ),
-          IconButton(
-            tooltip: 'Keluar',
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: () => store.logout(),
-          ),
-        ],
-      ),
-      body: IndexedStack(
-        index: _tabIndex,
-        children: pages,
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.darkCardBg : Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: isDark ? AppTheme.darkCardBorder : AppTheme.cardBorder,
+        body: IndexedStack(
+          index: _tabIndex,
+          children: pages,
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.darkCardBg : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isDark ? AppTheme.darkCardBorder : AppTheme.cardBorder,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryRed.withValues(alpha: 0.12),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppTheme.primaryRed.withValues(alpha: 0.12),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              _CustomerNavButton(
-                icon: Icons.storefront_outlined,
-                activeIcon: Icons.storefront_rounded,
-                label: 'Belanja',
-                selected: _tabIndex == 0,
-                badge: store.cartItemCount,
-                onTap: () => setState(() => _tabIndex = 0),
-              ),
-              _CustomerNavButton(
-                icon: Icons.receipt_long_outlined,
-                activeIcon: Icons.receipt_long_rounded,
-                label: 'Pesanan Saya',
-                selected: _tabIndex == 1,
-                onTap: () => setState(() => _tabIndex = 1),
-              ),
-              _CustomerNavButton(
-                icon: Icons.person_outline_rounded,
-                activeIcon: Icons.person_rounded,
-                label: 'Member',
-                selected: _tabIndex == 2,
-                onTap: () => setState(() => _tabIndex = 2),
-              ),
-            ],
+            child: Row(
+              children: [
+                _CustomerNavButton(
+                  icon: Icons.storefront_outlined,
+                  activeIcon: Icons.storefront_rounded,
+                  label: 'Belanja',
+                  selected: _tabIndex == 0,
+                  badge: store.cartItemCount,
+                  onTap: () => setState(() => _tabIndex = 0),
+                ),
+                _CustomerNavButton(
+                  icon: Icons.receipt_long_outlined,
+                  activeIcon: Icons.receipt_long_rounded,
+                  label: 'Pesanan Saya',
+                  selected: _tabIndex == 1,
+                  onTap: () => setState(() => _tabIndex = 1),
+                ),
+                _CustomerNavButton(
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
+                  label: 'Akun',
+                  selected: _tabIndex == 2,
+                  onTap: () => setState(() => _tabIndex = 2),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -407,6 +807,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   Widget _buildShopTab(
     BuildContext context,
     StoreProvider store,
+    AppUser user,
     PriceTier tier,
     Color badgeColor,
   ) {
@@ -422,54 +823,90 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       return p.namaProduk.toLowerCase().contains(_search.toLowerCase());
     }).toList();
 
+    final bannerTitle = user.isMember || tier != PriceTier.umum
+        ? 'Member Level ${tier.label}'
+        : 'Akun Pembeli (Reguler)';
+
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
           child: Column(
             children: [
-              // Member Level Banner
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.workspace_premium_rounded, color: badgeColor, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Member Level ${tier.label}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 13.5,
-                              color: badgeColor,
-                            ),
-                          ),
-                          Text(
-                            _levelDescription(tier),
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: Colors.grey.shade700,
-                            ),
-                          ),
-                        ],
+              // Member / Account Status Banner
+              InkWell(
+                onTap: () => setState(() => _tabIndex = 2),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: badgeColor.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        user.isMember
+                            ? Icons.workspace_premium_rounded
+                            : Icons.person_rounded,
+                        color: badgeColor,
+                        size: 22,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              bannerTitle,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13.5,
+                                color: badgeColor,
+                              ),
+                            ),
+                            Text(
+                              _levelDescription(user, tier),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!user.isMember)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryRed,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: const Text(
+                            'Jadi Member',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 decoration: const InputDecoration(
                   hintText: 'Cari barang kebutuhan Anda...',
-                  prefixIcon: Icon(Icons.search_rounded, color: AppTheme.primaryRed),
+                  prefixIcon:
+                      Icon(Icons.search_rounded, color: AppTheme.primaryRed),
                 ),
                 onChanged: (v) => setState(() => _search = v),
               ),
@@ -619,7 +1056,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
               onTap: () => _openCustomerCartSheet(context, store),
               borderRadius: BorderRadius.circular(18),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 decoration: BoxDecoration(
                   gradient: AppTheme.redHeroGradient,
                   borderRadius: BorderRadius.circular(18),
@@ -627,7 +1065,10 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 child: Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(10),
@@ -671,9 +1112,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
 
   Widget _buildOrdersTab(StoreProvider store) {
     final custId = store.activeCustomer.id;
-    final myOrders = store.orders
-        .where((o) => o.customerId == custId)
-        .toList();
+    final myOrders =
+        store.orders.where((o) => o.customerId == custId).toList();
 
     if (myOrders.isEmpty) {
       return const Center(
@@ -755,7 +1195,10 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Total', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const Text(
+                      'Total',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
                     Text(
                       AppFormatters.rupiah(ord.total),
                       style: const TextStyle(
@@ -777,16 +1220,19 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   Widget _buildProfileTab(
     BuildContext context,
     StoreProvider store,
+    AppUser user,
     PriceTier tier,
     Color badgeColor,
   ) {
-    final user = store.currentUser!;
     final customer = store.activeCustomer;
+    final statusBadgeLabel = user.isActiveReseller
+        ? tier.label
+        : (user.isMember ? 'MEMBER' : 'PEMBELI');
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Digital Member Card
+        // Digital Account / Member Card
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -805,15 +1251,21 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             children: [
               Row(
                 children: [
-                  Image.asset('assets/images/logo_gsi.png', width: 42, height: 42),
+                  Image.asset(
+                    'assets/images/logo_gsi.png',
+                    width: 42,
+                    height: 42,
+                  ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'KARTU MEMBER TOKOARA',
-                          style: TextStyle(
+                          user.isMember
+                              ? 'KARTU MEMBER TOKOARA'
+                              : 'AKUN PEMBELI TOKOARA',
+                          style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
@@ -821,8 +1273,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                           ),
                         ),
                         Text(
-                          'TOKO ARA 1 • Tasikmalaya',
-                          style: TextStyle(
+                          user.memberNo ?? 'TOKO ARA 1 • Tasikmalaya',
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -832,13 +1284,14 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      tier.label,
+                      statusBadgeLabel,
                       style: TextStyle(
                         color: badgeColor,
                         fontWeight: FontWeight.w900,
@@ -859,7 +1312,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                _levelDescription(tier),
+                _levelDescription(user, tier),
                 style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
               const SizedBox(height: 14),
@@ -883,28 +1336,281 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
           ),
         ),
         const SizedBox(height: 16),
+
+        // STEP 1: Join Member (shown when not yet a member)
+        if (!user.isMember) ...[
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: AppTheme.primaryRed.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryRed.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.card_membership_rounded,
+                          color: AppTheme.primaryRed,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Daftar Jadi Member TokoAra',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Gratis! Dapatkan Kartu Member & akses untuk mengajukan jadi Reseller.',
+                              style: TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    key: const Key('member_join_button'),
+                    icon: const Icon(Icons.workspace_premium_rounded),
+                    label: const Text('Daftar Jadi Member'),
+                    onPressed: () => _openJoinMemberSheet(context, store, user),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // STEP 2: Reseller Application / Status (unlocked after becoming Member!)
+        if (user.isMember) ...[
+          if (user.isActiveReseller)
+            Card(
+              color: const Color(0xFFECFDF5),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFF10B981)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.verified_rounded,
+                          color: Color(0xFF059669),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mitra Reseller TokoAra Aktif',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14.5,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      user.storeName.isNotEmpty
+                          ? '${user.storeName} (${user.businessType.isEmpty ? "Mitra Toko" : user.businessType}) • ${user.storeAddress}'
+                          : 'Harga khusus ${tier.label} otomatis aktif saat Anda belanja.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFF047857),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (user.resellerStatus == ResellerStatus.pending)
+            Card(
+              color: const Color(0xFFFFFBEB),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFF59E0B)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.hourglass_top_rounded,
+                          color: Color(0xFFD97706),
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Pengajuan Reseller Menunggu Persetujuan',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Toko: ${user.storeName}\nJenis Usaha: ${user.businessType}\nAlamat: ${user.storeAddress}\nNo. WA: ${user.storePhone}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: Color(0xFF78350F),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: Colors.amber.shade700.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.storefront_rounded,
+                            color: Colors.amber.shade800,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Ajukan Jadi Reseller',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                user.resellerStatus == ResellerStatus.rejected
+                                    ? 'Pengajuan sebelumnya ditolak. Perbarui data toko lalu ajukan ulang.'
+                                    : 'Sudah jadi Member! Daftar data toko Anda untuk dapat harga grosir Reseller.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: user.resellerStatus ==
+                                          ResellerStatus.rejected
+                                      ? AppTheme.primaryRed
+                                      : Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton.icon(
+                      key: const Key('reseller_apply_button'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber.shade800,
+                      ),
+                      icon: const Icon(Icons.store_mall_directory_rounded),
+                      label: Text(
+                        user.resellerStatus == ResellerStatus.rejected
+                            ? 'Ajukan Ulang Reseller'
+                            : 'Daftar / Ajukan Jadi Reseller',
+                      ),
+                      onPressed: () =>
+                          _openResellerRegisterSheet(context, store, user),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+        ],
+
         Card(
           child: Column(
             children: [
               ListTile(
-                leading: const Icon(Icons.location_on_outlined, color: AppTheme.primaryRed),
-                title: const Text('Alamat Terdaftar'),
-                subtitle: Text(customer.alamat),
+                leading: const Icon(
+                  Icons.alternate_email_rounded,
+                  color: AppTheme.primaryRed,
+                ),
+                title: const Text('Username Akun'),
+                subtitle: Text(user.username),
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.phone_outlined, color: AppTheme.primaryRed),
+                leading: const Icon(
+                  Icons.location_on_outlined,
+                  color: AppTheme.primaryRed,
+                ),
+                title: const Text('Alamat Terdaftar'),
+                subtitle: Text(
+                  user.address.isNotEmpty ? user.address : customer.alamat,
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(
+                  Icons.phone_outlined,
+                  color: AppTheme.primaryRed,
+                ),
                 title: const Text('Nomor Telepon'),
-                subtitle: Text(customer.telepon),
+                subtitle: Text(
+                  user.phone.isNotEmpty ? user.phone : customer.telepon,
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
+          key: const Key('customer_logout_button'),
           icon: const Icon(Icons.logout_rounded),
           label: const Text('Keluar / Ganti Akun'),
-          onPressed: () => store.logout(),
+          onPressed: () => _confirmLogout(context, store),
         ),
       ],
     );
@@ -922,7 +1628,8 @@ class _CardMetric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        Text(label,
+            style: const TextStyle(color: Colors.white70, fontSize: 11)),
         Text(
           value,
           style: const TextStyle(
