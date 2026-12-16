@@ -162,25 +162,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Row(
                                   children: [
                                     Container(
-                                      width: 48,
-                                      height: 48,
+                                      width: 56,
+                                      height: 56,
+                                      padding: const EdgeInsets.all(2),
                                       decoration: BoxDecoration(
-                                        gradient: AppTheme.redHeroGradient,
-                                        borderRadius: BorderRadius.circular(14),
+                                        shape: BoxShape.circle,
+                                        color: Colors.white.withValues(alpha: 0.14),
                                         boxShadow: [
                                           BoxShadow(
                                             color: AppTheme.primaryRed.withValues(
                                               alpha: 0.45,
                                             ),
-                                            blurRadius: 12,
+                                            blurRadius: 14,
                                             offset: const Offset(0, 4),
                                           ),
                                         ],
                                       ),
-                                      child: const Icon(
-                                        Icons.storefront_rounded,
-                                        color: Colors.white,
-                                        size: 26,
+                                      child: ClipOval(
+                                        child: Image.asset(
+                                          'assets/images/logo_gsi.png',
+                                          fit: BoxFit.cover,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 12),

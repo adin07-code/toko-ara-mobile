@@ -92,6 +92,14 @@ class ReceiptDialog extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Center(
+                          child: Image.asset(
+                            'assets/images/logo_gsi.png',
+                            width: 44,
+                            height: 44,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         Text(
                           branch.name,
                           textAlign: TextAlign.center,

@@ -142,14 +142,20 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
     if (!store.initialized) {
-      return const Scaffold(
+      return Scaffold(
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: AppTheme.primaryRed),
-              SizedBox(height: 12),
-              Text(
+              Image.asset(
+                'assets/images/logo_gsi.png',
+                width: 76,
+                height: 76,
+              ),
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(color: AppTheme.primaryRed),
+              const SizedBox(height: 12),
+              const Text(
                 'Memuat Toko Ara POS (Flutter + Rust)...',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
@@ -290,13 +296,38 @@ class _HomeShellState extends State<HomeShell> {
                   : AppTheme.redHeroGradient,
             ),
           ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          title: Row(
             children: [
-              Text(titles[safeIndex]),
-              Text(
-                '${store.activeBranch.name} • ${store.operatorName} (${store.currentUser?.role.label ?? "ADMIN"})',
-                style: const TextStyle(fontSize: 11, color: Colors.white70),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white30, width: 1.2),
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/images/logo_gsi.png',
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titles[safeIndex],
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${store.activeBranch.name} • ${store.operatorName} (${store.currentUser?.role.label ?? "ADMIN"})',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
