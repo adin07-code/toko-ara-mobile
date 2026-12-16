@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/exit_guard_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/cloud_sync_sheet.dart';
@@ -39,11 +41,83 @@ class _NavItemMeta {
 
 class _HomeShellState extends State<HomeShell> {
   int _currentIndex = 0;
+  final ValueNotifier<int> _customerTabNotifier = ValueNotifier<int>(0);
+  bool _exitDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAutoUpdate());
+    ExitGuardService.registerBackHandler(_handleBackPressed);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ExitGuardService.ensureGuard();
+      _checkAutoUpdate();
+    });
+  }
+
+  @override
+  void dispose() {
+    _customerTabNotifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleBackPressed() async {
+    if (!mounted || _exitDialogOpen) return;
+
+    // 1. Jika ada dialog / bottom sheet / halaman detail yang sedang terbuka, tutup dulu
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      ExitGuardService.ensureGuard();
+      return;
+    }
+
+    final store = context.read<StoreProvider>();
+
+    // 2. Jika di portal pembeli tab > 0, kembali ke tab Belanja dulu
+    if (store.isLoggedIn && store.isPelanggan && _customerTabNotifier.value != 0) {
+      _customerTabNotifier.value = 0;
+      ExitGuardService.ensureGuard();
+      return;
+    }
+
+    // 3. Jika di Admin/Kasir tab > 0, kembali ke Beranda / Kasir dulu
+    if (store.isLoggedIn && !store.isPelanggan && _currentIndex != 0) {
+      _navigateTo(0);
+      ExitGuardService.ensureGuard();
+      return;
+    }
+
+    // 4. Sudah di halaman utama (Beranda / Belanja / Login) -> tampilkan popup keluar
+    _exitDialogOpen = true;
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar Aplikasi?'),
+        content: Text(
+          store.isLoggedIn
+              ? 'Semua data transaksi & produk tersimpan otomatis. Apakah Anda yakin ingin keluar dari GSI?'
+              : 'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            key: const Key('exit_app_confirm_button'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Keluar'),
+          ),
+        ],
+      ),
+    );
+    _exitDialogOpen = false;
+
+    if (shouldExit == true) {
+      await ExitGuardService.exitApp();
+    } else {
+      ExitGuardService.ensureGuard();
+    }
   }
 
   Future<void> _checkAutoUpdate() async {
@@ -186,11 +260,27 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     if (!store.isLoggedIn) {
-      return const LoginScreen();
+      return PopScope(
+        canPop: kIsWeb,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !kIsWeb) {
+            _handleBackPressed();
+          }
+        },
+        child: const LoginScreen(),
+      );
     }
 
     if (store.isPelanggan) {
-      return const CustomerPortalScreen();
+      return PopScope(
+        canPop: kIsWeb,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !kIsWeb) {
+            _handleBackPressed();
+          }
+        },
+        child: CustomerPortalScreen(tabNotifier: _customerTabNotifier),
+      );
     }
 
     final isAdmin = store.isAdmin;
@@ -283,34 +373,10 @@ class _HomeShellState extends State<HomeShell> {
     final isWide = Responsive.isWide(context);
 
     return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (safeIndex != 0) {
-          _navigateTo(0);
-          return;
-        }
-        final shouldExit = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Keluar Aplikasi?'),
-            content: const Text(
-              'Semua data transaksi & produk tersimpan otomatis di perangkat ini.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Keluar'),
-              ),
-            ],
-          ),
-        );
-        if (shouldExit == true) {
-          await SystemNavigator.pop();
+      canPop: kIsWeb,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !kIsWeb) {
+          _handleBackPressed();
         }
       },
       child: Scaffold(

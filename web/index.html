@@ -379,6 +379,52 @@
         showToast('GSI berhasil dipasang di layar HP!');
       });
     })();
+
+    // 4. Smart Back-Gesture Exit Guard (HP Swipe-Back di Beranda, Pembeli, & Login)
+    (function () {
+      let backCallback = null;
+      let exiting = false;
+
+      window.gsiEnsureBackGuard = function () {
+        if (exiting) return;
+        try {
+          if (!window.history.state || !window.history.state.gsiBackGuard) {
+            window.history.pushState(
+              { gsiBackGuard: true },
+              '',
+              window.location.href
+            );
+          }
+        } catch (_) {}
+      };
+
+      window.gsiRegisterBackHandler = function (cb) {
+        backCallback = cb;
+        window.gsiEnsureBackGuard();
+      };
+
+      window.gsiExitApp = function () {
+        exiting = true;
+        try { window.close(); } catch (_) {}
+        try { window.history.back(); } catch (_) {}
+        setTimeout(function () {
+          try {
+            if (window.history.length > 1) {
+              window.history.go(-window.history.length);
+            }
+          } catch (_) {}
+        }, 120);
+      };
+
+      window.addEventListener('popstate', function () {
+        if (exiting) return;
+        if (typeof backCallback === 'function') {
+          backCallback();
+        }
+      });
+
+      window.gsiEnsureBackGuard();
+    })();
   </script>
 
   <script src="flutter_bootstrap.js" async></script>

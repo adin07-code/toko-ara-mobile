@@ -310,34 +310,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final store = context.watch<StoreProvider>();
     final isDark = store.isDarkMode;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final shouldExit = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Keluar Aplikasi?'),
-            content: const Text(
-              'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Ya, Keluar'),
-              ),
-            ],
-          ),
-        );
-        if (shouldExit == true) {
-          await SystemNavigator.pop();
-        }
-      },
-      child: Scaffold(
+    return Scaffold(
         backgroundColor:
             isDark ? AppTheme.darkSurfaceBg : const Color(0xFFFAF6F6),
         body: SingleChildScrollView(
@@ -594,7 +567,6 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }

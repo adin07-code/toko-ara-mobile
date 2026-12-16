@@ -10,7 +10,9 @@ import '../utils/formatters.dart';
 import '../utils/responsive.dart';
 
 class CustomerPortalScreen extends StatefulWidget {
-  const CustomerPortalScreen({super.key});
+  final ValueNotifier<int>? tabNotifier;
+
+  const CustomerPortalScreen({super.key, this.tabNotifier});
 
   @override
   State<CustomerPortalScreen> createState() => _CustomerPortalScreenState();
@@ -29,6 +31,34 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   int _tabIndex = 0;
   String _search = '';
   String _selectedGroup = 'SEMUA';
+
+  @override
+  void initState() {
+    super.initState();
+    _tabIndex = widget.tabNotifier?.value ?? 0;
+    widget.tabNotifier?.addListener(_onExternalTabChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.tabNotifier?.removeListener(_onExternalTabChanged);
+    super.dispose();
+  }
+
+  void _onExternalTabChanged() {
+    final next = widget.tabNotifier?.value ?? 0;
+    if (mounted && _tabIndex != next) {
+      setState(() => _tabIndex = next);
+    }
+  }
+
+  void _setTab(int index) {
+    if (_tabIndex == index) return;
+    setState(() => _tabIndex = index);
+    if (widget.tabNotifier != null && widget.tabNotifier!.value != index) {
+      widget.tabNotifier!.value = index;
+    }
+  }
 
   Color _levelBadgeColor(PriceTier tier) {
     switch (tier) {
@@ -621,7 +651,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                       final order = await st.submitCustomerSelfOrder();
                       if (!ctx.mounted) return;
                       Navigator.pop(ctx);
-                      setState(() => _tabIndex = 1);
+                      _setTab(1);
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -677,38 +707,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       ),
     ];
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (_tabIndex != 0) {
-          setState(() => _tabIndex = 0);
-          return;
-        }
-        final shouldExit = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Keluar Aplikasi?'),
-            content: const Text(
-              'Apakah Anda yakin ingin keluar dari aplikasi GSI?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Ya, Keluar'),
-              ),
-            ],
-          ),
-        );
-        if (shouldExit == true) {
-          await SystemNavigator.pop();
-        }
-      },
-      child: Scaffold(
+    return Scaffold(
         appBar: AppBar(
           flexibleSpace: Container(
             decoration: BoxDecoration(
@@ -796,7 +795,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                               vertical: 3,
                             ),
                             child: InkWell(
-                              onTap: () => setState(() => _tabIndex = idx),
+                              onTap: () => _setTab(idx),
                               borderRadius: BorderRadius.circular(14),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 200),
@@ -893,28 +892,27 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   label: 'Belanja',
                   selected: _tabIndex == 0,
                   badge: store.cartItemCount,
-                  onTap: () => setState(() => _tabIndex = 0),
+                  onTap: () => _setTab(0),
                 ),
                 _CustomerNavButton(
                   icon: Icons.receipt_long_outlined,
                   activeIcon: Icons.receipt_long_rounded,
                   label: 'Pesanan Saya',
                   selected: _tabIndex == 1,
-                  onTap: () => setState(() => _tabIndex = 1),
+                  onTap: () => _setTab(1),
                 ),
                 _CustomerNavButton(
                   icon: Icons.person_outline_rounded,
                   activeIcon: Icons.person_rounded,
                   label: 'Akun',
                   selected: _tabIndex == 2,
-                  onTap: () => setState(() => _tabIndex = 2),
+                  onTap: () => _setTab(2),
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildShopTab(
@@ -950,7 +948,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
             children: [
               // Member / Account Status Banner
               InkWell(
-                onTap: () => setState(() => _tabIndex = 2),
+                onTap: () => _setTab(2),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding:
