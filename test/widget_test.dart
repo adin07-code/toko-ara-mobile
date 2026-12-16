@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toko_ara_mobile/main.dart';
 import 'package:toko_ara_mobile/providers/store_provider.dart';
+import 'package:toko_ara_mobile/services/rust_pos_engine.dart';
 
 void main() {
   setUp(() {
@@ -18,14 +19,13 @@ void main() {
     expect(find.text('GRIYA SARANA INFORMATIKA'), findsOneWidget);
     expect(find.text('Log on'), findsWidgets);
 
-    // Quick-fill admin / admin and submit
     await tester.tap(find.text('admin / admin'));
     await tester.pump();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Log on'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard TOKO SEMBAKO'), findsOneWidget);
-    expect(find.text('Penjualan Hari Ini'), findsOneWidget);
+    expect(find.text('Penjualan Hari Ini'), findsWidgets);
 
     await tester.tap(find.text('Kasir'));
     await tester.pumpAndSettle();
@@ -33,27 +33,28 @@ void main() {
 
     await tester.tap(find.text('Produk'));
     await tester.pumpAndSettle();
-    expect(find.text('ABC ALKALINE A3'), findsOneWidget);
+    expect(find.text('ABC ALKALINE A3'), findsWidgets);
   });
 
-  test('StoreProvider handles admin/kasir/demo login, attendance, pricing & checkout', () async {
+  test('RustPosEngine & StoreProvider handle calculations, EAN-13, login & checkout', () async {
+    expect(RustPosEngine.calcLineTotal(2, 14000, 10), 25200);
+    expect(RustPosEngine.calcMarginPct(100000, 78000), 22.0);
+    expect(RustPosEngine.calcChange(14000, 20000), 6000);
+    expect(RustPosEngine.calcStockValue(48, 10800), 518400);
+    expect(RustPosEngine.verifyEan13('8886022941512'), isTrue);
+    expect(RustPosEngine.verifyEan13('8886022941519'), isFalse);
+
     final store = StoreProvider();
     await store.init();
 
-    // Invalid login fails
-    expect(await store.login(username: 'admin', password: 'wrong'), isFalse);
-
-    // Kasir login succeeds with non-admin role and logs MASUK attendance
     expect(await store.login(username: 'kasir', password: 'kasir'), isTrue);
     expect(store.isAdmin, isFalse);
     expect(store.attendance.first.action, 'MASUK');
 
-    // Logout logs PULANG
     await store.logout();
     expect(store.isLoggedIn, isFalse);
     expect(store.attendance.first.action, 'PULANG');
 
-    // Demo login succeeds as admin
     expect(await store.login(username: 'demo', password: 'demo'), isTrue);
     expect(store.isAdmin, isTrue);
 

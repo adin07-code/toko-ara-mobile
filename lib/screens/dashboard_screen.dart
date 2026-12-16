@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
+import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
@@ -17,10 +19,16 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   bool _monthlyChart = false;
+  bool _hideAmounts = false;
+  int? _selectedBarIndex;
+
+  String _mask(double amount) =>
+      _hideAmounts ? 'Rp ••••••' : AppFormatters.rupiah(amount);
 
   @override
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
+    final isDark = store.isDarkMode;
     final fastMoving = store.fastMovingLast30Days();
     final chartPoints = store.salesChartData(monthly: _monthlyChart);
     final branchOptions = [
@@ -28,13 +36,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ...store.branches.map((b) => b.code),
     ];
 
+    final maxFastQty = fastMoving.isEmpty
+        ? 1
+        : fastMoving.first.totalBaseQty.clamp(1, 999999);
+
     return RefreshIndicator(
+      color: AppTheme.primaryRed,
       onRefresh: () async {
+        HapticFeedback.lightImpact();
         await Future<void>.delayed(const Duration(milliseconds: 300));
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Data dashboard berhasil diperbarui'),
+              content: Text('Dashboard disegarkan dengan Rust Engine'),
               duration: Duration(seconds: 1),
             ),
           );
@@ -43,109 +57,195 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
         children: [
-          // Header Dashboard Toko Sembako + Branch Filter
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          onTap: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Data toko disegarkan'),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Dashboard TOKO SEMBAKO',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.primaryNavy,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${store.activeBranch.name} • Klik nama toko untuk refresh data',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade600,
-                                ),
-                              ),
-                            ],
+          // Hero Omzet Card Gradient Merah ala Fintech Modern
+          Container(
+            decoration: BoxDecoration(
+              gradient: isDark
+                  ? AppTheme.darkRedHeroGradient
+                  : AppTheme.redHeroGradient,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryRed.withValues(alpha: 0.30),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Dashboard TOKO SEMBAKO',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                            ),
                           ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryNavy.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'GSI POS',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.primaryNavy,
+                          SizedBox(height: 2),
+                          Text(
+                            'Ringkasan Real-Time Multi-Cabang',
+                            style: TextStyle(color: Colors.white70, fontSize: 11.5),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
+                    // Hide / Show Balance Toggle (like modern fintech apps)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: _hideAmounts ? 'Tampilkan Nominal' : 'Sembunyikan Nominal',
+                      icon: Icon(
+                        _hideAmounts
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _hideAmounts = !_hideAmounts);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Penjualan Hari Ini',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Icon(Icons.storefront, size: 18, color: AppTheme.primaryNavy),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: branchOptions.contains(store.dashboardBranchFilter)
-                              ? store.dashboardBranchFilter
-                              : 'SEMUA CABANG',
-                          decoration: const InputDecoration(
-                            labelText: 'Filter Cabang Dashboard',
-                          ),
-                          items: branchOptions
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c,
-                                  child: Text(
-                                    c,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              store.setDashboardBranchFilter(val);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
+                ),
+                const SizedBox(height: 2),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: store.todaySalesTotal),
+                  duration: const Duration(milliseconds: 650),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, val, _) => Text(
+                    _hideAmounts ? 'Rp ••••••••' : AppFormatters.rupiah(val),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 30,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.5,
+                    ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _HeroBadge(
+                      icon: Icons.bolt_rounded,
+                      iconColor: const Color(0xFFFDE047),
+                      text: RustPosEngine.engineLabel,
+                    ),
+                    _HeroBadge(
+                      icon: Icons.trending_up_rounded,
+                      iconColor: const Color(0xFF86EFAC),
+                      text:
+                          'Margin ${store.todayMarginPercent.toStringAsFixed(1)}%',
+                    ),
+                    _HeroBadge(
+                      icon: Icons.account_balance_wallet_outlined,
+                      iconColor: Colors.white,
+                      text: 'Profit ${_mask(store.todaySalesProfit)}',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                // Interactive Horizontal Branch Filter Pills
+                SizedBox(
+                  height: 32,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: branchOptions.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (_, idx) {
+                      final b = branchOptions[idx];
+                      final selected = store.dashboardBranchFilter == b;
+                      return GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          store.setDashboardBranchFilter(b);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            b,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: selected
+                                  ? AppTheme.primaryDarkRed
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // 6 KPI Cards matching screenshot colors and labels
+          // Quick Modern Action Row
+          Row(
+            children: [
+              Expanded(
+                child: _QuickActionPill(
+                  icon: Icons.point_of_sale_rounded,
+                  label: 'Buka Kasir',
+                  color: AppTheme.primaryRed,
+                  onTap: () => widget.onNavigateTab(1),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickActionPill(
+                  icon: Icons.inventory_2_rounded,
+                  label: 'Produk (${store.products.length})',
+                  color: const Color(0xFFE11D48),
+                  onTap: () => widget.onNavigateTab(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _QuickActionPill(
+                  icon: Icons.receipt_long_rounded,
+                  label: 'Nota (${store.sales.length})',
+                  color: const Color(0xFF0F766E),
+                  onTap: () => widget.onNavigateTab(4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // 6 Modern KPI Cards
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
@@ -154,104 +254,90 @@ class _DashboardScreenState extends State<DashboardScreen> {
             mainAxisSpacing: 10,
             childAspectRatio: 1.55,
             children: [
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Penjualan Hari Ini',
-                value: AppFormatters.rupiah(store.todaySalesTotal),
-                color: AppTheme.kpiSalesTeal,
-                icon: Icons.shopping_bag_outlined,
+                value: _mask(store.todaySalesTotal),
+                accent: AppTheme.primaryRed,
+                icon: Icons.shopping_bag_rounded,
                 onTap: () => widget.onNavigateTab(1),
               ),
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Pembelian Hari Ini',
-                value: AppFormatters.rupiah(store.todayPurchasesTotal),
-                color: AppTheme.kpiPurchaseGreen,
+                value: _mask(store.todayPurchasesTotal),
+                accent: const Color(0xFF059669),
                 icon: Icons.download_rounded,
                 onTap: () => widget.onNavigateTab(3),
               ),
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Pembayaran Piutang',
-                value: AppFormatters.rupiah(store.todayReceivablePaymentsTotal),
-                color: AppTheme.kpiReceivableAmber,
-                icon: Icons.attach_money_rounded,
-                darkText: true,
+                value: _mask(store.todayReceivablePaymentsTotal),
+                accent: const Color(0xFFD97706),
+                icon: Icons.payments_rounded,
                 onTap: () => widget.onNavigateTab(3),
               ),
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Total Aset Stok',
-                value: AppFormatters.rupiah(store.totalStockAssetValue),
-                color: AppTheme.kpiAssetBlue,
-                icon: Icons.inventory_2_outlined,
+                value: _mask(store.totalStockAssetValue),
+                accent: const Color(0xFF2563EB),
+                icon: Icons.warehouse_rounded,
                 onTap: () => widget.onNavigateTab(2),
               ),
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Total Piutang Beredar',
-                value: AppFormatters.rupiah(store.totalReceivables),
-                color: AppTheme.kpiDarkSlate,
-                icon: Icons.account_balance_wallet_outlined,
+                value: _mask(store.totalReceivables),
+                accent: const Color(0xFFE11D48),
+                icon: Icons.account_balance_wallet_rounded,
                 onTap: () => widget.onNavigateTab(3),
               ),
-              _KpiCard(
+              _ModernKpiCard(
                 title: 'Total Hutang',
-                value: AppFormatters.rupiah(store.totalPayables),
-                color: const Color(0xFF495057),
-                icon: Icons.payments_outlined,
+                value: _mask(store.totalPayables),
+                accent: const Color(0xFF475569),
+                icon: Icons.credit_card_rounded,
                 onTap: () => widget.onNavigateTab(3),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // Quick Shortcut Strip
-          Row(
-            children: [
-              Expanded(
-                child: _QuickActionChip(
-                  icon: Icons.point_of_sale,
-                  label: 'Kasir POS',
-                  color: AppTheme.posOrange,
-                  onTap: () => widget.onNavigateTab(1),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _QuickActionChip(
-                  icon: Icons.inventory,
-                  label: 'Produk (${store.products.length})',
-                  color: AppTheme.primaryNavy,
-                  onTap: () => widget.onNavigateTab(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _QuickActionChip(
-                  icon: Icons.history,
-                  label: 'History (${store.sales.length})',
-                  color: AppTheme.kpiSalesTeal,
-                  onTap: () => widget.onNavigateTab(4),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Grafik Penjualan (Modal vs Profit) — Perpekan / Perbulan
+          // Interactive Modal vs Profit Chart with Tap Tooltip
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.pie_chart_outline, size: 18, color: AppTheme.primaryNavy),
-                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryRed.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.bar_chart_rounded,
+                          size: 18,
+                          color: AppTheme.primaryRed,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       const Expanded(
-                        child: Text(
-                          'Penjualan (Modal vs Profit)',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Analitik Modal vs Profit',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Ketuk batang grafik untuk detail angka',
+                              style: TextStyle(fontSize: 10.5, color: Colors.grey),
+                            ),
+                          ],
                         ),
                       ),
                       SegmentedButton<bool>(
@@ -259,33 +345,98 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         style: ButtonStyle(
                           visualDensity: VisualDensity.compact,
                           textStyle: WidgetStateProperty.all(
-                            const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                            const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                         segments: const [
-                          ButtonSegment(value: false, label: Text('Perpekan')),
-                          ButtonSegment(value: true, label: Text('Perbulan')),
+                          ButtonSegment(value: false, label: Text('Pekan')),
+                          ButtonSegment(value: true, label: Text('Bulan')),
                         ],
                         selected: {_monthlyChart},
                         onSelectionChanged: (val) {
-                          setState(() => _monthlyChart = val.first);
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _monthlyChart = val.first;
+                            _selectedBarIndex = null;
+                          });
                         },
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  if (_selectedBarIndex != null &&
+                      _selectedBarIndex! < chartPoints.length) ...[
+                    const SizedBox(height: 10),
+                    Builder(
+                      builder: (_) {
+                        final pt = chartPoints[_selectedBarIndex!];
+                        final margin = RustPosEngine.calcMarginPct(
+                          pt.modal + pt.profit,
+                          pt.modal,
+                        );
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryRed.withValues(
+                              alpha: isDark ? 0.2 : 0.08,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '${pt.label} • Margin ${margin.toStringAsFixed(1)}%',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Text(
+                                'Modal ${_mask(pt.modal)} | Profit ${_mask(pt.profit)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                  color: AppTheme.primaryRed,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _LegendDot(color: const Color(0xFF3B82F6), label: 'Modal'),
-                      const SizedBox(width: 16),
-                      _LegendDot(color: const Color(0xFF10B981), label: 'Profit'),
+                      _LegendDot(
+                        color: const Color(0xFF94A3B8),
+                        label: 'Modal',
+                      ),
+                      const SizedBox(width: 18),
+                      _LegendDot(
+                        color: AppTheme.primaryRed,
+                        label: 'Profit',
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 170,
-                    child: _ModalProfitBarChart(points: chartPoints),
+                    child: _InteractiveModalProfitChart(
+                      points: chartPoints,
+                      selectedIndex: _selectedBarIndex,
+                      onSelectBar: (idx) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _selectedBarIndex = idx);
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -293,48 +444,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Fast Moving Last 30 days
+          // Modern Fast Moving 30 Days Card with Progress Bars
           Card(
             clipBehavior: Clip.antiAlias,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  color: AppTheme.kpiPurchaseGreen,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.local_fire_department, color: Colors.white, size: 18),
-                      SizedBox(width: 8),
-                      Text(
-                        'Fast Moving Last 30 days',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
+                  decoration: BoxDecoration(
+                    gradient: isDark
+                        ? AppTheme.darkRedHeroGradient
+                        : AppTheme.redHeroGradient,
                   ),
-                ),
-                Container(
-                  color: const Color(0xFFF8FAFC),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   child: const Row(
                     children: [
+                      Icon(
+                        Icons.local_fire_department_rounded,
+                        color: Color(0xFFFDE047),
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
                       Expanded(
-                        flex: 3,
                         child: Text(
-                          'Nama Barang',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                          'Fast Moving Last 30 Days',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          'Total Terjual',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      Text(
+                        'Terlaris',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -346,49 +495,94 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Text(
                       'Belum ada transaksi penjualan 30 hari terakhir.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.black54, fontSize: 13),
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   )
                 else
-                  ...fastMoving.take(8).map(
-                        (item) => Column(
-                          children: [
-                            const Divider(height: 1),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      item.productName,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: List.generate(
+                        math.min(fastMoving.length, 6),
+                        (idx) {
+                          final item = fastMoving[idx];
+                          final ratio = (item.totalBaseQty / maxFastQty).clamp(
+                            0.08,
+                            1.0,
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 24,
+                                      height: 24,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: idx == 0
+                                            ? AppTheme.primaryRed
+                                            : AppTheme.primaryRed.withValues(
+                                                alpha: 0.12,
+                                              ),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '#${idx + 1}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: idx == 0
+                                              ? Colors.white
+                                              : AppTheme.primaryRed,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        item.productName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
                                       item.formattedSummary,
-                                      textAlign: TextAlign.right,
                                       style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.primaryNavy,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.primaryRed,
                                       ),
                                     ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(99),
+                                  child: LinearProgressIndicator(
+                                    value: ratio,
+                                    minHeight: 6,
+                                    backgroundColor:
+                                        AppTheme.primaryRed.withValues(alpha: 0.12),
+                                    valueColor: const AlwaysStoppedAnimation(
+                                      AppTheme.primaryRed,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -398,88 +592,137 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final Color color;
+class _HeroBadge extends StatelessWidget {
   final IconData icon;
-  final bool darkText;
-  final VoidCallback onTap;
+  final Color iconColor;
+  final String text;
 
-  const _KpiCard({
-    required this.title,
-    required this.value,
-    required this.color,
+  const _HeroBadge({
     required this.icon,
-    required this.onTap,
-    this.darkText = false,
+    required this.iconColor,
+    required this.text,
   });
 
   @override
   Widget build(BuildContext context) {
-    final textColor = darkText ? const Color(0xFF1E293B) : Colors.white;
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -6,
-              bottom: -6,
-              child: Icon(
-                icon,
-                size: 56,
-                color: textColor.withValues(alpha: 0.16),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: iconColor),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModernKpiCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final Color accent;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _ModernKpiCard({
+    required this.title,
+    required this.value,
+    required this.accent,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.13),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, size: 18, color: accent),
+                  ),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 12,
+                    color: Colors.grey.shade400,
+                  ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
                       value,
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     title,
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: textColor.withValues(alpha: 0.92),
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600,
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _QuickActionChip extends StatelessWidget {
+class _QuickActionPill extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
 
-  const _QuickActionChip({
+  const _QuickActionPill({
     required this.icon,
     required this.label,
     required this.color,
@@ -488,18 +731,15 @@ class _QuickActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
+    return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppTheme.cardBorder),
-          ),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -510,8 +750,8 @@ class _QuickActionChip extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
@@ -534,24 +774,33 @@ class _LegendDot extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 12,
-          height: 10,
+          width: 11,
+          height: 11,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(4),
           ),
         ),
         const SizedBox(width: 5),
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
       ],
     );
   }
 }
 
-class _ModalProfitBarChart extends StatelessWidget {
+class _InteractiveModalProfitChart extends StatelessWidget {
   final List<ChartPeriodPoint> points;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelectBar;
 
-  const _ModalProfitBarChart({required this.points});
+  const _InteractiveModalProfitChart({
+    required this.points,
+    required this.selectedIndex,
+    required this.onSelectBar,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -562,66 +811,92 @@ class _ModalProfitBarChart extends StatelessWidget {
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
-      children: points.map((p) {
+      children: List.generate(points.length, (i) {
+        final p = points[i];
+        final isSelected = selectedIndex == i;
         final modalRatio = (p.modal / maxVal).clamp(0.0, 1.0);
         final profitRatio = (p.profit / maxVal).clamp(0.0, 1.0);
         return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (p.modal + p.profit > 0)
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '${((p.modal + p.profit) / 1000).round()}k',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey.shade700,
+          child: GestureDetector(
+            onTap: () => onSelectBar(i),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppTheme.primaryRed.withValues(alpha: 0.10)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (p.modal + p.profit > 0)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${((p.modal + p.profit) / 1000).round()}k',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: isSelected
+                              ? AppTheme.primaryRed
+                              : Colors.grey.shade600,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 350),
+                            curve: Curves.easeOutCubic,
+                            width: 11,
+                            height: math.max(5, modalRatio * 118),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? const Color(0xFF475569)
+                                  : const Color(0xFF94A3B8),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 350),
+                            curve: Curves.easeOutCubic,
+                            width: 11,
+                            height: math.max(5, profitRatio * 118),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? AppTheme.primaryDarkRed
+                                  : AppTheme.primaryRed,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                const SizedBox(height: 4),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Container(
-                          width: 12,
-                          height: math.max(4, modalRatio * 125),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF3B82F6),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        Container(
-                          width: 12,
-                          height: math.max(4, profitRatio * 125),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 6),
+                  Text(
+                    p.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+                      color: isSelected ? AppTheme.primaryRed : null,
                     ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  p.label,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
-      }).toList(),
+      }),
     );
   }
 }

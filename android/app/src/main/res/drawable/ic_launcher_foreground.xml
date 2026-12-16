@@ -4,11 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Gold badge circle -->
+    <!-- Subtle dark-crimson badge circle -->
     <path
-        android:fillColor="#F59E0B"
-        android:pathData="M54,24A30,30 0 1,0 54,84A30,30 0 1,0 54,24Z" />
-    <!-- White storefront / POS icon -->
+        android:fillColor="#450A0A"
+        android:pathData="M54,23A31,31 0 1,0 54,85A31,31 0 1,0 54,23Z" />
+    <!-- Crisp white storefront roof & shop -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M37,43L71,43L68,36L40,36Z" />
@@ -18,4 +18,8 @@
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M41,57L67,57L67,71L57,71L57,63L51,63L51,71L41,71Z" />
+    <!-- Rust/Bolt accent dot -->
+    <path
+        android:fillColor="#FDE047"
+        android:pathData="M71,29A5,5 0 1,0 71,39A5,5 0 1,0 71,29Z" />
 </vector>

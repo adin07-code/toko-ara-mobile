@@ -1,3 +1,5 @@
+import '../services/rust_pos_engine.dart';
+
 class CartItem {
   final String productId;
   final String cabang;
@@ -24,8 +26,9 @@ class CartItem {
   });
 
   double get grossTotal => qty * hargaSatuan;
-  double get discountAmount => grossTotal * (discountPercent / 100);
-  double get subtotal => grossTotal - discountAmount;
+  double get subtotal =>
+      RustPosEngine.calcLineTotal(qty, hargaSatuan, discountPercent);
+  double get discountAmount => grossTotal - subtotal;
   double get totalCost => qty * hargaPokok;
   double get profit => subtotal - totalCost;
 

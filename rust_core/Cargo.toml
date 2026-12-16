@@ -1,0 +1,15 @@
+[package]
+name = "toko_ara_core"
+version = "1.0.0"
+edition = "2021"
+description = "Native Rust POS calculation & barcode verification engine for Toko Ara Mobile"
+
+[lib]
+name = "toko_ara_core"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

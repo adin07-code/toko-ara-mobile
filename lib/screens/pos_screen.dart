@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../data/seed_data.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
 import '../providers/store_provider.dart';
+import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/receipt_dialog.dart';
@@ -18,6 +20,7 @@ class PosScreen extends StatefulWidget {
 
 class _PosScreenState extends State<PosScreen> {
   final TextEditingController _barcodeCtrl = TextEditingController();
+  bool? _lastEanValid;
 
   @override
   void dispose() {
@@ -25,7 +28,17 @@ class _PosScreenState extends State<PosScreen> {
     super.dispose();
   }
 
+  void _onBarcodeChanged(String val) {
+    final trimmed = val.trim();
+    if (trimmed.length == 13 && RegExp(r'^\d{13}$').hasMatch(trimmed)) {
+      setState(() => _lastEanValid = RustPosEngine.verifyEan13(trimmed));
+    } else if (_lastEanValid != null) {
+      setState(() => _lastEanValid = null);
+    }
+  }
+
   void _handleBarcodeSubmit(StoreProvider store) {
+    HapticFeedback.lightImpact();
     final code = _barcodeCtrl.text.trim();
     if (code.isEmpty) {
       _openProductPicker(context, store);
@@ -34,9 +47,10 @@ class _PosScreenState extends State<PosScreen> {
     final added = store.addByBarcodeOrCode(code);
     if (added) {
       _barcodeCtrl.clear();
+      setState(() => _lastEanValid = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Item $code ditambahkan ke keranjang'),
+          content: Text('Item $code masuk keranjang (Rust Engine)'),
           duration: const Duration(milliseconds: 900),
         ),
       );
@@ -55,7 +69,7 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return StatefulBuilder(
@@ -80,7 +94,7 @@ class _PosScreenState extends State<PosScreen> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
+                        color: Colors.grey.shade400,
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
@@ -90,17 +104,19 @@ class _PosScreenState extends State<PosScreen> {
                         const Expanded(
                           child: Text(
                             'Cari Produk',
-                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
-                            color: tier == PriceTier.umum
-                                ? AppTheme.umumHighlight
-                                : tier == PriceTier.reseler
-                                    ? AppTheme.reselerHighlight
-                                    : AppTheme.khususHighlight,
+                            color: AppTheme.primaryRed.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
@@ -108,6 +124,7 @@ class _PosScreenState extends State<PosScreen> {
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryRed,
                             ),
                           ),
                         ),
@@ -117,9 +134,11 @@ class _PosScreenState extends State<PosScreen> {
                     TextField(
                       autofocus: true,
                       controller: TextEditingController(text: query)
-                        ..selection = TextSelection.collapsed(offset: query.length),
+                        ..selection = TextSelection.collapsed(
+                          offset: query.length,
+                        ),
                       decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
+                        prefixIcon: Icon(Icons.search_rounded),
                         hintText: 'Ketik kode barcode atau nama produk...',
                       ),
                       onChanged: (v) => setModalState(() => query = v),
@@ -134,7 +153,7 @@ class _PosScreenState extends State<PosScreen> {
                           final prod = filtered[idx];
                           return Card(
                             child: Padding(
-                              padding: const EdgeInsets.all(10),
+                              padding: const EdgeInsets.all(12),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -144,7 +163,7 @@ class _PosScreenState extends State<PosScreen> {
                                         child: Text(
                                           prod.namaProduk,
                                           style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight: FontWeight.w800,
                                             fontSize: 13.5,
                                           ),
                                         ),
@@ -153,31 +172,35 @@ class _PosScreenState extends State<PosScreen> {
                                         'Stok: ${prod.formatStockBreakdown()}',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
                                           color: prod.stockBase > 10
                                               ? AppTheme.posGreen
-                                              : Colors.red.shade700,
+                                              : AppTheme.primaryRed,
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 8),
                                   Wrap(
                                     spacing: 6,
                                     runSpacing: 6,
                                     children: prod.units.map((unit) {
                                       final price = unit.priceForTier(tier);
                                       return ActionChip(
-                                        backgroundColor: const Color(0xFFF1F5F9),
                                         label: Text(
-                                          '${unit.satuan} (Isi ${unit.isiPacking}) • ${AppFormatters.rupiah(price)}',
+                                          '${unit.satuan} (${unit.isiPacking}) • ${AppFormatters.rupiah(price)}',
                                           style: const TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
-                                        avatar: const Icon(Icons.add_shopping_cart, size: 15),
+                                        avatar: const Icon(
+                                          Icons.add_shopping_cart_rounded,
+                                          size: 15,
+                                          color: AppTheme.primaryRed,
+                                        ),
                                         onPressed: () {
+                                          HapticFeedback.lightImpact();
                                           store.addToCart(prod, unit: unit);
                                           Navigator.pop(ctx);
                                         },
@@ -201,13 +224,16 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  Future<void> _openOrderPicker(BuildContext context, StoreProvider store) async {
+  Future<void> _openOrderPicker(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
     final pendingOrders =
         store.orders.where((o) => o.status != 'SELESAI').toList();
     await showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(16),
@@ -224,9 +250,9 @@ class _PosScreenState extends State<PosScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Text(
-                  '<No data to display>\nBelum ada order masuk.',
+                  'Belum ada order masuk.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.black54),
+                  style: TextStyle(color: Colors.grey),
                 ),
               )
             else
@@ -236,17 +262,23 @@ class _PosScreenState extends State<PosScreen> {
                   child: ListTile(
                     title: Text(
                       '${ord.orderNo} • ${ord.customerName}',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                     subtitle: Text(
                       '${ord.items.length} item • ${AppFormatters.rupiah(ord.total)} (${ord.status})',
                     ),
                     trailing: ElevatedButton(
                       onPressed: () {
+                        HapticFeedback.lightImpact();
                         store.loadOrderToCart(ord);
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Order ${ord.orderNo} dimuat ke kasir')),
+                          SnackBar(
+                            content: Text('Order ${ord.orderNo} dimuat ke kasir'),
+                          ),
                         );
                       },
                       child: const Text('Muat'),
@@ -282,12 +314,18 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(item.namaProduk, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          title: Text(
+            item.namaProduk,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Ganti Satuan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const Text(
+                'Ganti Satuan',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
@@ -339,7 +377,8 @@ class _PosScreenState extends State<PosScreen> {
                 }
                 store.updateCartItemPriceAndDiscount(
                   index,
-                  hargaSatuan: double.tryParse(priceCtrl.text) ?? item.hargaSatuan,
+                  hargaSatuan:
+                      double.tryParse(priceCtrl.text) ?? item.hargaSatuan,
                   discountPercent: double.tryParse(discCtrl.text) ?? 0,
                 );
                 Navigator.pop(ctx);
@@ -352,7 +391,10 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  Future<void> _openPaymentDialog(BuildContext context, StoreProvider store) async {
+  Future<void> _openPaymentDialog(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
     if (store.cart.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Keranjang belanja masih kosong')),
@@ -360,6 +402,7 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
 
+    HapticFeedback.mediumImpact();
     final total = store.cartTotal;
     String method = 'TUNAI';
     final paidCtrl = TextEditingController(text: total.toStringAsFixed(0));
@@ -368,63 +411,76 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final paid = double.tryParse(paidCtrl.text) ?? 0;
-          final change = paid - total;
+          final change = RustPosEngine.calcChange(total, paid);
           return Padding(
             padding: EdgeInsets.fromLTRB(
+              18,
               16,
-              16,
-              16,
-              MediaQuery.of(ctx).viewInsets.bottom + 18,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'SIMPAN / PAYMENT',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.primaryNavy,
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+                const Row(
+                  children: [
+                    Icon(Icons.payments_rounded, color: AppTheme.primaryRed),
+                    SizedBox(width: 8),
+                    Text(
+                      'SIMPAN / PAYMENT',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.posGreen.withValues(alpha: 0.4)),
+                    gradient: AppTheme.redHeroGradient,
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
                         'TOTAL TAGIHAN',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white70,
+                        ),
                       ),
                       Text(
                         AppFormatters.rupiah(total),
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w900,
-                          color: AppTheme.posGreen,
+                          color: Colors.white,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Metode Pembayaran',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
                 Row(
                   children: ['TUNAI', 'TRANSFER', 'PIUTANG'].map((m) {
                     final selected = method == m;
@@ -435,13 +491,11 @@ class _PosScreenState extends State<PosScreen> {
                           label: Center(child: Text(m)),
                           selected: selected,
                           onSelected: (_) {
+                            HapticFeedback.selectionClick();
                             setSheetState(() {
                               method = m;
-                              if (m == 'PIUTANG') {
-                                paidCtrl.text = '0';
-                              } else {
-                                paidCtrl.text = total.toStringAsFixed(0);
-                              }
+                              paidCtrl.text =
+                                  m == 'PIUTANG' ? '0' : total.toStringAsFixed(0);
                             });
                           },
                         ),
@@ -471,19 +525,22 @@ class _PosScreenState extends State<PosScreen> {
                     ),
                     ActionChip(
                       label: const Text('50.000'),
-                      onPressed: () => setSheetState(() => paidCtrl.text = '50000'),
+                      onPressed: () =>
+                          setSheetState(() => paidCtrl.text = '50000'),
                     ),
                     ActionChip(
                       label: const Text('100.000'),
-                      onPressed: () => setSheetState(() => paidCtrl.text = '100000'),
+                      onPressed: () =>
+                          setSheetState(() => paidCtrl.text = '100000'),
                     ),
                     ActionChip(
                       label: const Text('200.000'),
-                      onPressed: () => setSheetState(() => paidCtrl.text = '200000'),
+                      onPressed: () =>
+                          setSheetState(() => paidCtrl.text = '200000'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -494,9 +551,11 @@ class _PosScreenState extends State<PosScreen> {
                     Text(
                       AppFormatters.rupiah(change.abs()),
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: change >= 0 ? AppTheme.posGreen : Colors.red.shade700,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: change >= 0
+                            ? AppTheme.posGreen
+                            : AppTheme.primaryRed,
                       ),
                     ),
                   ],
@@ -504,12 +563,13 @@ class _PosScreenState extends State<PosScreen> {
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.posGreen,
+                    backgroundColor: AppTheme.primaryRed,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  icon: const Icon(Icons.check_circle_outline),
+                  icon: const Icon(Icons.check_circle_rounded),
                   label: const Text('PROSES & CETAK STRUK'),
                   onPressed: () async {
+                    HapticFeedback.heavyImpact();
                     final tx = await store.completeSale(
                       paymentMethod: method,
                       paidAmount: paid,
@@ -539,88 +599,122 @@ class _PosScreenState extends State<PosScreen> {
     final store = context.watch<StoreProvider>();
     final customer = store.activeCustomer;
     final branch = store.activeBranch;
+    final isDark = store.isDarkMode;
+    final quickProducts = store.products.take(6).toList();
 
     return Column(
       children: [
-        // Top POS Header matching TOKO ARA 1 + ITEM + Big Green Rp Total
+        // Sleek Red Gradient POS Header
         Container(
-          color: Colors.white,
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryNavy.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.shopping_cart_checkout,
-                  color: AppTheme.primaryNavy,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      branch.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 15,
-                        color: AppTheme.posOrange,
-                      ),
-                    ),
-                    Text(
-                      branch.address,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.posGreen.withValues(alpha: 0.4)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'ITEM: ${store.cartItemCount} (${store.cartTotalQty} qty)',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.posOrange,
-                      ),
-                    ),
-                    Text(
-                      AppFormatters.rupiah(store.cartTotal),
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.posGreen,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          decoration: BoxDecoration(
+            gradient: isDark
+                ? AppTheme.darkRedHeroGradient
+                : AppTheme.redHeroGradient,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(22),
+            ),
           ),
-        ),
-
-        // Orange Info Bar matching GSI POS Header
-        Container(
-          color: AppTheme.posOrange,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
           child: Column(
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              branch.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.25),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    size: 11,
+                                    color: Color(0xFFFDE047),
+                                  ),
+                                  Text(
+                                    'Rust',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          branch.address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'ITEM: ${store.cartItemCount} (${store.cartTotalQty} qty)',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryRed,
+                          ),
+                        ),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: store.cartTotal),
+                          duration: const Duration(milliseconds: 300),
+                          builder: (_, val, _) => Text(
+                            AppFormatters.rupiah(val),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Compact Interactive Metadata Chips (Date, Sales, Customer)
               Row(
                 children: [
                   Expanded(
@@ -635,20 +729,33 @@ class _PosScreenState extends State<PosScreen> {
                         if (picked != null) store.setPosDate(picked);
                       },
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 7,
+                        ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.calendar_today, size: 13, color: AppTheme.primaryNavy),
+                            const Icon(
+                              Icons.calendar_today_rounded,
+                              size: 13,
+                              color: Colors.white,
+                            ),
                             const SizedBox(width: 5),
                             Expanded(
                               child: Text(
-                                AppFormatters.dateIndoFull(store.posTransactionDate),
+                                AppFormatters.dateShort(
+                                  store.posTransactionDate,
+                                ),
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ],
@@ -656,18 +763,20 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
                           isExpanded: true,
                           isDense: true,
+                          dropdownColor: const Color(0xFF2B1014),
+                          iconEnabledColor: Colors.white,
                           value: store.selectedSalesName,
                           items: SeedData.salesList
                               .map(
@@ -676,7 +785,11 @@ class _PosScreenState extends State<PosScreen> {
                                   child: Text(
                                     'Sales: $s',
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               )
@@ -691,80 +804,82 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
               const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          isDense: true,
-                          value: customer.id,
-                          items: store.customers
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    'Cust: ${c.nama} [${c.priceTier.label}]',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (id) {
-                            if (id != null) store.setActiveCustomer(id);
-                          },
-                        ),
-                      ),
-                    ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    isDense: true,
+                    dropdownColor: const Color(0xFF2B1014),
+                    iconEnabledColor: Colors.white,
+                    value: customer.id,
+                    items: store.customers
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              'Customer: ${c.nama} [${c.priceTier.label}]${c.piutang > 0 ? " • Piutang ${AppFormatters.number(c.piutang)}" : ""}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (id) {
+                      if (id != null) {
+                        HapticFeedback.selectionClick();
+                        store.setActiveCustomer(id);
+                      }
+                    },
                   ),
-                  if (customer.piutang > 0) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'Piutang: ${AppFormatters.number(customer.piutang)}',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.red.shade800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ],
           ),
         ),
 
-        // Barcode Key-In + Cari Produk + Cari Order
+        // Barcode Input + Rust EAN-13 Validator + Quick Actions
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
           child: Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _barcodeCtrl,
+                  onChanged: _onBarcodeChanged,
                   decoration: InputDecoration(
-                    hintText: 'KEY IN Barcode / Nama Produk...',
-                    prefixIcon: const Icon(Icons.qr_code_scanner, size: 20),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search),
-                      tooltip: 'Cari Produk',
-                      onPressed: () => _handleBarcodeSubmit(store),
+                    hintText: 'Scan / Ketik Barcode atau Nama...',
+                    prefixIcon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 20,
+                      color: AppTheme.primaryRed,
                     ),
+                    suffixIcon: _lastEanValid != null
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Icon(
+                              _lastEanValid!
+                                  ? Icons.verified_rounded
+                                  : Icons.info_outline_rounded,
+                              color: _lastEanValid!
+                                  ? AppTheme.posGreen
+                                  : Colors.orange,
+                              size: 20,
+                            ),
+                          )
+                        : IconButton(
+                            icon: const Icon(Icons.search_rounded),
+                            tooltip: 'Cari Produk',
+                            onPressed: () => _handleBarcodeSubmit(store),
+                          ),
                   ),
                   onSubmitted: (_) => _handleBarcodeSubmit(store),
                 ),
@@ -772,33 +887,75 @@ class _PosScreenState extends State<PosScreen> {
               const SizedBox(width: 6),
               IconButton.filled(
                 style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.primaryNavy,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  backgroundColor: AppTheme.primaryRed,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 tooltip: 'Cari Produk',
                 onPressed: () => _openProductPicker(context, store),
-                icon: const Icon(Icons.add_shopping_cart, color: Colors.white),
+                icon: const Icon(
+                  Icons.add_shopping_cart_rounded,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(width: 4),
               IconButton.filledTonal(
                 style: IconButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 tooltip: 'Cari Order Customer',
                 onPressed: () => _openOrderPicker(context, store),
                 icon: Badge(
                   isLabelVisible: store.orders.any((o) => o.status == 'PENDING'),
+                  backgroundColor: AppTheme.primaryRed,
                   label: Text(
                     '${store.orders.where((o) => o.status == 'PENDING').length}',
                   ),
-                  child: const Icon(Icons.receipt_outlined),
+                  child: const Icon(Icons.receipt_long_rounded),
                 ),
               ),
             ],
           ),
         ),
 
-        // Cart List
+        // 1-Tap Quick-Add Popular Products Strip (Interactive!)
+        if (quickProducts.isNotEmpty)
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              scrollDirection: Axis.horizontal,
+              itemCount: quickProducts.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (_, idx) {
+                final p = quickProducts[idx];
+                return ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(
+                    Icons.add_circle_rounded,
+                    size: 15,
+                    color: AppTheme.primaryRed,
+                  ),
+                  label: Text(
+                    p.namaProduk,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    store.addToCart(p);
+                  },
+                );
+              },
+            ),
+          ),
+
+        // Cart List with Swipe-to-Delete
         Expanded(
           child: store.cart.isEmpty
               ? Center(
@@ -807,26 +964,39 @@ class _PosScreenState extends State<PosScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.point_of_sale_outlined,
-                          size: 48,
-                          color: Colors.grey.shade400,
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryRed.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.point_of_sale_rounded,
+                            size: 40,
+                            color: AppTheme.primaryRed,
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         const Text(
-                          'Belum ada item transaksi',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                          'Keranjang Kasir Siap',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Ketik barcode atau tekan tombol + untuk memilih barang dari Daftar Produk.',
+                          'Ketuk produk cepat di atas, scan barcode, atau tekan Cari Produk.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 12,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         ElevatedButton.icon(
                           onPressed: () => _openProductPicker(context, store),
-                          icon: const Icon(Icons.search),
+                          icon: const Icon(Icons.search_rounded),
                           label: const Text('Cari Produk Sekarang'),
                         ),
                       ],
@@ -834,133 +1004,197 @@ class _PosScreenState extends State<PosScreen> {
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                   itemCount: store.cart.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
                     final item = store.cart[idx];
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.namaProduk,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13.5,
+                    return Dismissible(
+                      key: ValueKey('${item.productId}-${item.satuan}-$idx'),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 18),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryRed,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                      onDismissed: (_) {
+                        HapticFeedback.mediumImpact();
+                        store.removeCartItem(idx);
+                      },
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.namaProduk,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${item.cabang} • ${item.barcode}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey.shade600,
+                                        Text(
+                                          '${item.cabang} • ${item.barcode}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: Icon(Icons.delete_outline, color: Colors.red.shade600, size: 20),
-                                  onPressed: () => store.removeCartItem(idx),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                // Qty Stepper
-                                Container(
-                                  decoration: BoxDecoration(
-                                    border: Border.all(color: AppTheme.cardBorder),
-                                    borderRadius: BorderRadius.circular(8),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 19,
+                                      color: AppTheme.primaryRed,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.lightImpact();
+                                      store.removeCartItem(idx);
+                                    },
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      InkWell(
-                                        onTap: () => store.updateCartQty(idx, item.qty - 1),
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(6),
-                                          child: Icon(Icons.remove, size: 16),
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                                        child: Text(
-                                          '${item.qty}',
-                                          style: const TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                      ),
-                                      InkWell(
-                                        onTap: () => store.updateCartQty(idx, item.qty + 1),
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(6),
-                                          child: Icon(Icons.add, size: 16),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: () => _openEditCartItemDialog(context, store, idx, item),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Container(
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFEFF6FF),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: Colors.blue.shade200),
+                                      color: AppTheme.primaryRed.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          '${item.satuan} @ ${AppFormatters.number(item.hargaSatuan)}',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppTheme.primaryNavy,
-                                          ),
-                                        ),
-                                        if (item.discountPercent > 0)
-                                          Text(
-                                            ' -${item.discountPercent.toStringAsFixed(0)}%',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: Colors.red.shade700,
+                                        InkWell(
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            store.updateCartQty(
+                                              idx,
+                                              item.qty - 1,
+                                            );
+                                          },
+                                          child: const Padding(
+                                            padding: EdgeInsets.all(6),
+                                            child: Icon(
+                                              Icons.remove_rounded,
+                                              size: 16,
+                                              color: AppTheme.primaryRed,
                                             ),
                                           ),
-                                        const SizedBox(width: 3),
-                                        const Icon(Icons.edit, size: 12, color: AppTheme.primaryNavy),
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                          child: Text(
+                                            '${item.qty}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                        InkWell(
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            store.updateCartQty(
+                                              idx,
+                                              item.qty + 1,
+                                            );
+                                          },
+                                          child: const Padding(
+                                            padding: EdgeInsets.all(6),
+                                            child: Icon(
+                                              Icons.add_rounded,
+                                              size: 16,
+                                              color: AppTheme.primaryRed,
+                                            ),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  AppFormatters.rupiah(item.subtotal),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 14,
-                                    color: AppTheme.posGreen,
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    onTap: () => _openEditCartItemDialog(
+                                      context,
+                                      store,
+                                      idx,
+                                      item,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primaryRed.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            '${item.satuan} @ ${AppFormatters.number(item.hargaSatuan)}',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryRed,
+                                            ),
+                                          ),
+                                          if (item.discountPercent > 0)
+                                            Text(
+                                              ' -${item.discountPercent.toStringAsFixed(0)}%',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppTheme.posGreen,
+                                              ),
+                                            ),
+                                          const SizedBox(width: 3),
+                                          const Icon(
+                                            Icons.edit_rounded,
+                                            size: 12,
+                                            color: AppTheme.primaryRed,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                  const Spacer(),
+                                  Text(
+                                    AppFormatters.rupiah(item.subtotal),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                      color: AppTheme.primaryRed,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -968,37 +1202,43 @@ class _PosScreenState extends State<PosScreen> {
                 ),
         ),
 
-        // Bottom Sticky POS Action Bar
+        // Modern Sticky Bottom Payment Bar
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppTheme.cardBorder)),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          decoration: BoxDecoration(
+            color: isDark ? AppTheme.darkCardBg : Colors.white,
+            border: Border(
+              top: BorderSide(
+                color: isDark ? AppTheme.darkCardBorder : AppTheme.cardBorder,
+              ),
+            ),
           ),
           child: Row(
             children: [
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red.shade700,
-                  side: BorderSide(color: Colors.red.shade200),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                 ),
-                icon: const Icon(Icons.refresh, size: 18),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: const Text('Baru'),
                 onPressed: store.cart.isEmpty
                     ? null
                     : () {
+                        HapticFeedback.lightImpact();
                         store.clearCart();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Transaksi baru dimulai')),
-                        );
                       },
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               if (store.sales.isNotEmpty)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 12,
+                    ),
                   ),
                   onPressed: () {
                     showDialog<void>(
@@ -1009,18 +1249,18 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     );
                   },
-                  child: const Icon(Icons.print_outlined, size: 20),
+                  child: const Icon(Icons.print_rounded, size: 20),
                 ),
               const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.posGreen,
+                    backgroundColor: AppTheme.primaryRed,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
-                  icon: const Icon(Icons.payments_outlined),
+                  icon: const Icon(Icons.payments_rounded),
                   label: Text(
-                    'SIMPAN / PAYMENT (${AppFormatters.number(store.cartTotal)})',
+                    'BAYAR (${AppFormatters.number(store.cartTotal)})',
                     overflow: TextOverflow.ellipsis,
                   ),
                   onPressed: () => _openPaymentDialog(context, store),

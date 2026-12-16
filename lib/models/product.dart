@@ -1,3 +1,5 @@
+import '../services/rust_pos_engine.dart';
+
 enum PriceTier {
   umum('UMUM'),
   reseler('RESELER'),
@@ -147,7 +149,8 @@ class Product {
     return smallest.hargaReseler * 0.85;
   }
 
-  double get stockAssetValue => stockBase * baseCost;
+  double get stockAssetValue =>
+      RustPosEngine.calcStockValue(stockBase, baseCost);
 
   String formatStockBreakdown() {
     if (units.isEmpty) return '$stockBase PCS';

@@ -17,11 +17,15 @@ class TokoAraApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => StoreProvider()..init(),
-      child: MaterialApp(
-        title: 'Toko Ara POS - Griya Sarana Informatika',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        home: const HomeShell(),
+      child: Consumer<StoreProvider>(
+        builder: (_, store, _) => MaterialApp(
+          title: 'Toko Ara POS - Flutter + Rust',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: store.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+          home: const HomeShell(),
+        ),
       ),
     );
   }

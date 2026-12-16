@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
+import '../services/rust_pos_engine.dart';
 import '../services/sync_service.dart';
 import '../utils/formatters.dart';
 
@@ -42,9 +43,20 @@ class StoreProvider extends ChangeNotifier {
   static const String _storageKey = 'toko_ara_mobile_state_v1';
   static const String _cloudConfigKey = 'toko_ara_cloud_config_v1';
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
+  static const String _themeModeKey = 'toko_ara_dark_mode_v1';
 
   bool _initialized = false;
   bool get initialized => _initialized;
+
+  bool _isDarkMode = false;
+  bool get isDarkMode => _isDarkMode;
+
+  Future<void> toggleDarkMode() async {
+    _isDarkMode = !_isDarkMode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_themeModeKey, _isDarkMode);
+    notifyListeners();
+  }
 
   // Cloud Sync (Hostinger toko.adinnugraha.site)
   String _apiBaseUrl = SyncService.defaultApiBaseUrl;
@@ -139,6 +151,18 @@ class StoreProvider extends ChangeNotifier {
         .where((s) => _isSameDay(s.date, now) && _matchesDashboardBranch(s.cabang))
         .fold(0, (sum, s) => sum + s.total);
   }
+
+  double get todaySalesProfit {
+    final now = DateTime.now();
+    return _sales
+        .where((s) => _isSameDay(s.date, now) && _matchesDashboardBranch(s.cabang))
+        .fold(0, (sum, s) => sum + s.profit);
+  }
+
+  double get todayMarginPercent => RustPosEngine.calcMarginPct(
+        todaySalesTotal,
+        todaySalesTotal - todaySalesProfit,
+      );
 
   double get todayPurchasesTotal {
     final now = DateTime.now();
@@ -267,6 +291,7 @@ class StoreProvider extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    _isDarkMode = prefs.getBool(_themeModeKey) ?? false;
     final cloudRaw = prefs.getString(_cloudConfigKey);
     if (cloudRaw != null && cloudRaw.isNotEmpty) {
       try {

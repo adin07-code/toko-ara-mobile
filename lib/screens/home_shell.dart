@@ -19,25 +19,55 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
+class _NavItemMeta {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final int badgeCount;
+
+  const _NavItemMeta({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    this.badgeCount = 0,
+  });
+}
+
 class _HomeShellState extends State<HomeShell> {
   int _currentIndex = 0;
 
   void _navigateTo(int index) {
+    if (_currentIndex == index) return;
+    HapticFeedback.selectionClick();
     setState(() => _currentIndex = index);
   }
 
-  Future<void> _showBranchSwitcher(BuildContext context, StoreProvider store) async {
+  Future<void> _showBranchSwitcher(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             const Text(
               'Pilih Cabang / Gudang Aktif',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -46,11 +76,17 @@ class _HomeShellState extends State<HomeShell> {
             ...store.branches.map((b) {
               final selected = b.code == store.selectedBranchCode;
               return ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                tileColor: selected
+                    ? AppTheme.primaryRed.withValues(alpha: 0.08)
+                    : null,
                 leading: Icon(
                   selected
                       ? Icons.radio_button_checked
                       : Icons.radio_button_off,
-                  color: selected ? AppTheme.primaryNavy : Colors.grey,
+                  color: selected ? AppTheme.primaryRed : Colors.grey,
                 ),
                 title: Text(
                   '${b.name} (${b.code})',
@@ -64,6 +100,7 @@ class _HomeShellState extends State<HomeShell> {
                   style: const TextStyle(fontSize: 11.5),
                 ),
                 onTap: () {
+                  HapticFeedback.selectionClick();
                   store.setBranch(b.code);
                   Navigator.pop(ctx);
                 },
@@ -89,7 +126,6 @@ class _HomeShellState extends State<HomeShell> {
             child: const Text('Batal'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Logout'),
           ),
@@ -111,11 +147,11 @@ class _HomeShellState extends State<HomeShell> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: AppTheme.primaryNavy),
+              CircularProgressIndicator(color: AppTheme.primaryRed),
               SizedBox(height: 12),
               Text(
-                'Memuat Griya Sarana Informatika POS...',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                'Memuat Toko Ara POS (Flutter + Rust)...',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -128,17 +164,18 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     final isAdmin = store.isAdmin;
+    final isDark = store.isDarkMode;
     final titles = isAdmin
         ? const [
             'Dashboard Toko',
-            'Transaksi Penjualan',
-            'Daftar Product',
+            'Kasir Penjualan',
+            'Daftar Produk',
             'Menu Transaksi',
             'History & Master',
           ]
         : const [
-            'Transaksi Penjualan',
-            'Daftar Product',
+            'Kasir Penjualan',
+            'Daftar Produk',
             'Menu Kasir',
             'History Penjualan',
           ];
@@ -162,67 +199,53 @@ class _HomeShellState extends State<HomeShell> {
 
     final navItems = isAdmin
         ? [
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_outlined),
-              activeIcon: Icon(Icons.dashboard),
+            const _NavItemMeta(
+              icon: Icons.grid_view_outlined,
+              activeIcon: Icons.grid_view_rounded,
               label: 'Dashboard',
             ),
-            BottomNavigationBarItem(
-              icon: Badge(
-                isLabelVisible: store.cartItemCount > 0,
-                label: Text('${store.cartItemCount}'),
-                child: const Icon(Icons.point_of_sale_outlined),
-              ),
-              activeIcon: Badge(
-                isLabelVisible: store.cartItemCount > 0,
-                label: Text('${store.cartItemCount}'),
-                child: const Icon(Icons.point_of_sale),
-              ),
+            _NavItemMeta(
+              icon: Icons.point_of_sale_outlined,
+              activeIcon: Icons.point_of_sale_rounded,
               label: 'Kasir',
+              badgeCount: store.cartItemCount,
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2_outlined),
-              activeIcon: Icon(Icons.inventory_2),
+            const _NavItemMeta(
+              icon: Icons.inventory_2_outlined,
+              activeIcon: Icons.inventory_2_rounded,
               label: 'Produk',
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.swap_horiz_outlined),
-              activeIcon: Icon(Icons.swap_horiz),
+            const _NavItemMeta(
+              icon: Icons.swap_horiz_rounded,
+              activeIcon: Icons.swap_horizontal_circle_rounded,
               label: 'Transaksi',
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.history_outlined),
-              activeIcon: Icon(Icons.history),
+            const _NavItemMeta(
+              icon: Icons.history_rounded,
+              activeIcon: Icons.history_rounded,
               label: 'History',
             ),
           ]
         : [
-            BottomNavigationBarItem(
-              icon: Badge(
-                isLabelVisible: store.cartItemCount > 0,
-                label: Text('${store.cartItemCount}'),
-                child: const Icon(Icons.point_of_sale_outlined),
-              ),
-              activeIcon: Badge(
-                isLabelVisible: store.cartItemCount > 0,
-                label: Text('${store.cartItemCount}'),
-                child: const Icon(Icons.point_of_sale),
-              ),
+            _NavItemMeta(
+              icon: Icons.point_of_sale_outlined,
+              activeIcon: Icons.point_of_sale_rounded,
               label: 'Kasir',
+              badgeCount: store.cartItemCount,
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2_outlined),
-              activeIcon: Icon(Icons.inventory_2),
+            const _NavItemMeta(
+              icon: Icons.inventory_2_outlined,
+              activeIcon: Icons.inventory_2_rounded,
               label: 'Produk',
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.swap_horiz_outlined),
-              activeIcon: Icon(Icons.swap_horiz),
+            const _NavItemMeta(
+              icon: Icons.swap_horiz_rounded,
+              activeIcon: Icons.swap_horizontal_circle_rounded,
               label: 'Menu Kasir',
             ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.history_outlined),
-              activeIcon: Icon(Icons.history),
+            const _NavItemMeta(
+              icon: Icons.history_rounded,
+              activeIcon: Icons.history_rounded,
               label: 'History',
             ),
           ];
@@ -260,6 +283,13 @@ class _HomeShellState extends State<HomeShell> {
       },
       child: Scaffold(
         appBar: AppBar(
+          flexibleSpace: Container(
+            decoration: BoxDecoration(
+              gradient: isDark
+                  ? AppTheme.darkRedHeroGradient
+                  : AppTheme.redHeroGradient,
+            ),
+          ),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -272,17 +302,27 @@ class _HomeShellState extends State<HomeShell> {
           ),
           actions: [
             IconButton(
-              tooltip: 'Sinkronisasi Hostinger (toko.adinnugraha.site)',
+              tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
               icon: Icon(
-                store.autoSync ? Icons.cloud_done : Icons.cloud_sync_outlined,
-                color: store.autoSync ? Colors.lightGreenAccent : Colors.white,
+                isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                store.toggleDarkMode();
+              },
+            ),
+            IconButton(
+              tooltip: 'Sinkronisasi Cloud (adinnugraha.site/toko-ara/api)',
+              icon: Icon(
+                store.autoSync ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                color: store.autoSync ? const Color(0xFF86EFAC) : Colors.white,
               ),
               onPressed: () {
                 showModalBottomSheet<void>(
                   context: context,
                   isScrollControlled: true,
                   shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   ),
                   builder: (_) => const CloudSyncSheet(),
                 );
@@ -292,8 +332,8 @@ class _HomeShellState extends State<HomeShell> {
               IconButton(
                 tooltip: 'Pilih Cabang (${store.selectedBranchCode})',
                 icon: const Icon(
-                  Icons.store_mall_directory_outlined,
-                  color: Colors.amberAccent,
+                  Icons.store_mall_directory_rounded,
+                  color: Color(0xFFFDE047),
                 ),
                 onPressed: () => _showBranchSwitcher(context, store),
               ),
@@ -308,10 +348,80 @@ class _HomeShellState extends State<HomeShell> {
           index: safeIndex,
           children: pages,
         ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: safeIndex,
-          onTap: _navigateTo,
-          items: navItems,
+        // Modern Floating Pill Bottom Navigation Bar
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.darkCardBg : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isDark ? AppTheme.darkCardBorder : AppTheme.cardBorder,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.primaryRed.withValues(alpha: isDark ? 0.16 : 0.10),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: List.generate(navItems.length, (idx) {
+                final item = navItems[idx];
+                final selected = idx == safeIndex;
+                return Expanded(
+                  child: InkWell(
+                    onTap: () => _navigateTo(idx),
+                    borderRadius: BorderRadius.circular(16),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppTheme.primaryRed.withValues(alpha: isDark ? 0.28 : 0.12)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Badge(
+                            isLabelVisible: item.badgeCount > 0,
+                            backgroundColor: AppTheme.primaryRed,
+                            label: Text('${item.badgeCount}'),
+                            child: Icon(
+                              selected ? item.activeIcon : item.icon,
+                              size: 22,
+                              color: selected
+                                  ? (isDark ? const Color(0xFFF87171) : AppTheme.primaryRed)
+                                  : (isDark ? Colors.grey.shade400 : const Color(0xFF64748B)),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                              color: selected
+                                  ? (isDark ? const Color(0xFFF87171) : AppTheme.primaryRed)
+                                  : (isDark ? Colors.grey.shade400 : const Color(0xFF64748B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
         ),
       ),
     );

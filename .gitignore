@@ -54,3 +54,6 @@ hostinger_backend/api/config.php
 hostinger_backend/api/storage/
 hostinger_deploy_bundle/
 hostinger_dist/
+
+# Rust build artifacts
+rust_core/target/

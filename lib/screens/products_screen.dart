@@ -204,7 +204,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
       floatingActionButton: store.isAdmin
           ? FloatingActionButton.extended(
               backgroundColor: AppTheme.primaryNavy,
@@ -225,7 +224,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         children: [
           // Top Banner matching "Daftar Product" + "Customer Ini Menggunakan Harga: UMUM"
           Container(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surface,
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Column(
               children: [
@@ -576,18 +575,26 @@ class _PriceTierBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1E293B),
+            ),
           ),
           Text(
             AppFormatters.number(price),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF0F172A),
+            ),
           ),
         ],
       ),

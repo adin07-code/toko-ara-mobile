@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
+import '../services/rust_pos_engine.dart';
 import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,6 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    HapticFeedback.lightImpact();
     final user = _userCtrl.text.trim();
     final pass = _passCtrl.text.trim();
     if (user.isEmpty || pass.isEmpty) {
@@ -50,12 +53,14 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _submitting = false;
       if (!ok) {
-        _errorText = 'Username atau password salah. Coba: admin/admin, kasir/kasir, atau demo/demo';
+        _errorText =
+            'Username atau password salah. Coba: admin/admin, kasir/kasir, atau demo/demo';
       }
     });
   }
 
   void _quickFill(String username, String password) {
+    HapticFeedback.selectionClick();
     _userCtrl.text = username;
     _passCtrl.text = password;
     setState(() => _errorText = null);
@@ -79,317 +84,380 @@ class _LoginScreenState extends State<LoginScreen> {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0xFF2E1F16),
-              Color(0xFF5A3D2B),
-              Color(0xFF8C6239),
-              Color(0xFF1B365D),
+              Color(0xFF2B070B),
+              Color(0xFF7F1D1D),
+              Color(0xFFDC2626),
+              Color(0xFF18181B),
             ],
-            stops: [0.0, 0.35, 0.7, 1.0],
+            stops: [0.0, 0.35, 0.68, 1.0],
           ),
         ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 400),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Glassmorphism Log On card inspired by app.gsidatacenter.online
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC4B3626),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.35),
-                            blurRadius: 28,
-                            offset: const Offset(0, 12),
-                          ),
-                        ],
+        child: Stack(
+          children: [
+            // Ambient glow orbs
+            Positioned(
+              top: -70,
+              right: -50,
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFFB7185).withValues(alpha: 0.2),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -80,
+              left: -60,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.primaryRed.withValues(alpha: 0.25),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 520),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                        offset: Offset(0, 18 * (1 - t)),
+                        child: child,
                       ),
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 410),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryNavy,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppTheme.accentOrange,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.storefront_rounded,
-                                  color: Colors.white,
-                                  size: 22,
-                                ),
+                          // Modern Glassmorphic Crimson Login Card
+                          Container(
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
                               ),
-                              const SizedBox(width: 10),
-                              const Flexible(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 32,
+                                  offset: const Offset(0, 14),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
                                   children: [
-                                    Text(
-                                      'GRIYA SARANA INFORMATIKA',
-                                      style: TextStyle(
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        gradient: AppTheme.redHeroGradient,
+                                        borderRadius: BorderRadius.circular(14),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: AppTheme.primaryRed.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                            blurRadius: 12,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(
+                                        Icons.storefront_rounded,
                                         color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
-                                        letterSpacing: 0.4,
+                                        size: 26,
                                       ),
                                     ),
-                                    Text(
-                                      'We Make IT Truly Easy',
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic,
+                                    const SizedBox(width: 12),
+                                    const Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'GRIYA SARANA INFORMATIKA',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 13.5,
+                                              letterSpacing: 0.4,
+                                            ),
+                                          ),
+                                          Text(
+                                            'We Make IT Truly Easy • Toko Ara POS',
+                                            style: TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 18),
-                          const Text(
-                            'Log on',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _userCtrl,
-                            style: const TextStyle(color: Colors.white),
-                            textInputAction: TextInputAction.next,
-                            decoration: InputDecoration(
-                              filled: true,
-                              fillColor: Colors.black.withValues(alpha: 0.22),
-                              hintText: 'User name:',
-                              hintStyle: const TextStyle(color: Colors.white60),
-                              prefixIcon: const Icon(
-                                Icons.person_outline,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(color: Colors.white54),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(
-                                  color: AppTheme.accentOrange,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _passCtrl,
-                            obscureText: _obscurePassword,
-                            style: const TextStyle(color: Colors.white),
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => _submit(),
-                            decoration: InputDecoration(
-                              filled: true,
-                              fillColor: Colors.black.withValues(alpha: 0.22),
-                              hintText: 'Password:',
-                              hintStyle: const TextStyle(color: Colors.white60),
-                              prefixIcon: const Icon(
-                                Icons.lock_outline,
-                                color: Colors.white70,
-                                size: 20,
-                              ),
-                              suffixIcon: IconButton(
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                  color: Colors.white70,
-                                  size: 20,
-                                ),
-                                onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(color: Colors.white54),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(
-                                  color: AppTheme.accentOrange,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (branchCodes.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            DropdownButtonFormField<String>(
-                              initialValue: _selectedBranch,
-                              isExpanded: true,
-                              dropdownColor: const Color(0xFF3E2D20),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: Colors.black.withValues(alpha: 0.22),
-                                labelText: 'Cabang Toko',
-                                labelStyle: const TextStyle(color: Colors.white70),
-                                prefixIcon: const Icon(
-                                  Icons.store_mall_directory_outlined,
-                                  color: Colors.white70,
-                                  size: 19,
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                  borderSide: const BorderSide(color: Colors.white54),
-                                ),
-                              ),
-                              items: branches
-                                  .map(
-                                    (b) => DropdownMenuItem(
-                                      value: b.code,
-                                      child: Text(
-                                        '${b.name} (${b.code})',
-                                        overflow: TextOverflow.ellipsis,
+                                const SizedBox(height: 14),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryRed.withValues(alpha: 0.28),
+                                      borderRadius: BorderRadius.circular(99),
+                                      border: Border.all(
+                                        color: const Color(0xFFFCA5A5).withValues(alpha: 0.5),
                                       ),
                                     ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) setState(() => _selectedBranch = v);
-                              },
-                            ),
-                          ],
-                          if (_errorText != null) ...[
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.red.shade900.withValues(alpha: 0.7),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                _errorText!,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.bolt_rounded,
+                                          size: 14,
+                                          color: Color(0xFFFDE047),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            'Flutter + ${RustPosEngine.engineLabel}',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(height: 18),
+                                const Text(
+                                  'Log on',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _userCtrl,
+                                  style: const TextStyle(color: Colors.white),
+                                  textInputAction: TextInputAction.next,
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: Colors.white.withValues(alpha: 0.1),
+                                    hintText: 'User name:',
+                                    hintStyle: const TextStyle(color: Colors.white60),
+                                    prefixIcon: const Icon(
+                                      Icons.person_outline_rounded,
+                                      color: Colors.white70,
+                                      size: 20,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(color: Colors.white30),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFFCA5A5),
+                                        width: 1.6,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _passCtrl,
+                                  obscureText: _obscurePassword,
+                                  style: const TextStyle(color: Colors.white),
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _submit(),
+                                  decoration: InputDecoration(
+                                    filled: true,
+                                    fillColor: Colors.white.withValues(alpha: 0.1),
+                                    hintText: 'Password:',
+                                    hintStyle: const TextStyle(color: Colors.white60),
+                                    prefixIcon: const Icon(
+                                      Icons.lock_outline_rounded,
+                                      color: Colors.white70,
+                                      size: 20,
+                                    ),
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        color: Colors.white70,
+                                        size: 20,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _obscurePassword = !_obscurePassword,
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(color: Colors.white30),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFFCA5A5),
+                                        width: 1.6,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (branchCodes.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  DropdownButtonFormField<String>(
+                                    initialValue: _selectedBranch,
+                                    isExpanded: true,
+                                    dropdownColor: const Color(0xFF2B1014),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    decoration: InputDecoration(
+                                      filled: true,
+                                      fillColor: Colors.white.withValues(alpha: 0.1),
+                                      labelText: 'Cabang Toko',
+                                      labelStyle: const TextStyle(color: Colors.white70),
+                                      prefixIcon: const Icon(
+                                        Icons.store_mall_directory_outlined,
+                                        color: Colors.white70,
+                                        size: 19,
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: const BorderSide(color: Colors.white30),
+                                      ),
+                                    ),
+                                    items: branches
+                                        .map(
+                                          (b) => DropdownMenuItem(
+                                            value: b.code,
+                                            child: Text(
+                                              '${b.name} (${b.code})',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) {
+                                      if (v != null) setState(() => _selectedBranch = v);
+                                    },
+                                  ),
+                                ],
+                                if (_errorText != null) ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.shade900.withValues(alpha: 0.8),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _errorText!,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: AppTheme.primaryDarkRed,
+                                    padding: const EdgeInsets.symmetric(vertical: 14),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  onPressed: _submitting ? null : _submit,
+                                  child: _submitting
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppTheme.primaryRed,
+                                          ),
+                                        )
+                                      : const Text('Log on'),
+                                ),
+                                const SizedBox(height: 16),
+                                const Text(
+                                  'Tap untuk isi akun demo cepat:',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    _QuickLoginPill(
+                                      label: 'admin / admin',
+                                      onTap: () => _quickFill('admin', 'admin'),
+                                    ),
+                                    _QuickLoginPill(
+                                      label: 'kasir / kasir',
+                                      onTap: () => _quickFill('kasir', 'kasir'),
+                                    ),
+                                    _QuickLoginPill(
+                                      label: 'demo / demo',
+                                      onTap: () => _quickFill('demo', 'demo'),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          ],
-                          const SizedBox(height: 14),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: const Color(0xFF3A2718),
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              textStyle: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                            ),
-                            onPressed: _submitting ? null : _submit,
-                            child: _submitting
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : const Text('Log on'),
                           ),
                           const SizedBox(height: 14),
-                          const Text(
-                            'Akun Demo Cepat (tap untuk isi):',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white70, fontSize: 11),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              _QuickLoginPill(
-                                label: 'admin / admin',
-                                onTap: () => _quickFill('admin', 'admin'),
-                              ),
-                              _QuickLoginPill(
-                                label: 'kasir / kasir',
-                                onTap: () => _quickFill('kasir', 'kasir'),
-                              ),
-                              _QuickLoginPill(
-                                label: 'demo / demo',
-                                onTap: () => _quickFill('demo', 'demo'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Column(
-                        children: [
                           Text(
-                            'Server Cloud: toko.adinnugraha.site',
+                            'adinnugraha.site/toko-ara • GitHub adin07-code',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: Colors.white.withValues(alpha: 0.78),
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Referensi Demo: app.gsidatacenter.online (demo / admin / kasir)',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 10.5,
-                            ),
-                          ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -408,9 +476,9 @@ class _QuickLoginPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.16),
+          color: Colors.white.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.white30),
         ),
@@ -418,7 +486,7 @@ class _QuickLoginPill extends StatelessWidget {
           label,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: FontWeight.w700,
           ),
         ),
