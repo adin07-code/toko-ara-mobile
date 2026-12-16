@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
+import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import 'update_dialog.dart';
 
 class CloudSyncSheet extends StatefulWidget {
   const CloudSyncSheet({super.key});
@@ -217,6 +219,38 @@ class _CloudSyncSheetState extends State<CloudSyncSheet> {
                         ),
                       );
                     },
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.system_update_rounded, size: 18),
+              label: const Text('Cek Pembaruan Aplikasi (Auto-Update APK)'),
+              onPressed: () async {
+                final info = await AppUpdateService.checkForUpdate();
+                if (!context.mounted) return;
+                if (info == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Versi Web selalu otomatis terbaru!'),
+                    ),
+                  );
+                  return;
+                }
+                if (info.hasUpdate) {
+                  Navigator.pop(context);
+                  await showDialog<void>(
+                    context: context,
+                    builder: (_) => UpdateDialog(info: info),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'TokoAra sudah versi terbaru (v${info.currentVersionName})',
+                      ),
+                    ),
+                  );
+                }
+              },
             ),
           ],
         ),

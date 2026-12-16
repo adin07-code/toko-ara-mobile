@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/store_provider.dart';
+import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cloud_sync_sheet.dart';
+import '../widgets/update_dialog.dart';
 import 'customer_portal_screen.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
@@ -36,6 +38,22 @@ class _NavItemMeta {
 
 class _HomeShellState extends State<HomeShell> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAutoUpdate());
+  }
+
+  Future<void> _checkAutoUpdate() async {
+    final info = await AppUpdateService.checkForUpdate();
+    if (!mounted || info == null || !info.hasUpdate) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => UpdateDialog(info: info),
+    );
+  }
 
   void _navigateTo(int index) {
     if (_currentIndex == index) return;
