@@ -1027,8 +1027,26 @@ class StoreProvider extends ChangeNotifier {
     _selectedCustomerId = order.customerId;
     _cart = List<CartItem>.from(order.items);
     final idx = _orders.indexWhere((o) => o.id == order.id);
-    if (idx != -1) {
-      _orders[idx] = _orders[idx].copyWith(status: 'DIPROSES');
+    if (idx != -1 && _orders[idx].stageIndex < 1) {
+      final now = DateTime.now();
+      final actor = _currentUser != null
+          ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+          : _operatorName;
+      final storeLabel = (_currentUser != null && _currentUser!.storeName.isNotEmpty)
+          ? _currentUser!.storeName
+          : activeBranch.name;
+      final event = OrderTrackingEvent(
+        status: 'DIKEMAS',
+        title: 'Pesanan sedang dikemas',
+        description: 'Pesanan dimuat ke Kasir untuk diproses & dikemas.',
+        location: storeLabel,
+        timestamp: now,
+        updatedBy: actor,
+      );
+      _orders[idx] = _orders[idx].copyWith(
+        status: 'DIKEMAS',
+        trackingHistory: [event, ..._orders[idx].trackingHistory],
+      );
     }
     _persist();
     notifyListeners();
@@ -1405,12 +1423,72 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _generateTrackingNumber(String courierName, DateTime now) {
+    final prefix = courierName.toUpperCase().contains('JNE')
+        ? 'JNE'
+        : courierName.toUpperCase().contains('J&T')
+            ? 'JNT'
+            : courierName.toUpperCase().contains('SICEPAT')
+                ? 'SCP'
+                : courierName.toUpperCase().contains('SPX')
+                    ? 'SPX'
+                    : courierName.toUpperCase().contains('GOSEND')
+                        ? 'GSG'
+                        : 'GSI';
+    final code = (now.millisecondsSinceEpoch % 1000000).toString().padLeft(6, '0');
+    return '$prefix${now.year % 100}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}$code';
+  }
+
+  String _defaultTrackingTitle(String status) {
+    switch (status) {
+      case 'PENDING':
+        return 'Pesanan dibuat';
+      case 'DIKEMAS':
+        return 'Pesanan sedang dikemas';
+      case 'DIKIRIM':
+        return 'Paket sedang dalam pengiriman';
+      case 'SAMPAI':
+        return 'Paket telah tiba di alamat tujuan';
+      case 'SELESAI':
+        return 'Pesanan selesai & diterima';
+      case 'DIBATALKAN':
+        return 'Pesanan dibatalkan';
+      default:
+        return 'Status pesanan diperbarui';
+    }
+  }
+
+  String _defaultTrackingDesc(String status, String courier) {
+    switch (status) {
+      case 'PENDING':
+        return 'Pesanan berhasil dibuat dan menunggu konfirmasi toko GSI.';
+      case 'DIKEMAS':
+        return 'Penjual sedang menyiapkan dan mengemas barang pesanan Anda.';
+      case 'DIKIRIM':
+        return 'Paket telah diserahkan ke $courier dan sedang menuju alamat penerima.';
+      case 'SAMPAI':
+        return 'Kurir ($courier) telah mengantarkan paket ke alamat tujuan.';
+      case 'SELESAI':
+        return 'Penerima telah mengonfirmasi paket diterima dengan baik.';
+      case 'DIBATALKAN':
+        return 'Pesanan dibatalkan.';
+      default:
+        return 'Status pesanan diperbarui.';
+    }
+  }
+
   // Customer Order Creation
   Future<void> addCustomerOrder({
     required Customer customer,
     required List<CartItem> items,
+    String courierName = 'Kurir Toko GSI',
+    String? deliveryAddress,
   }) async {
     final now = DateTime.now();
+    final addr = (deliveryAddress != null && deliveryAddress.trim().isNotEmpty)
+        ? deliveryAddress.trim()
+        : customer.alamat;
+    final resi = _generateTrackingNumber(courierName, now);
     _orders.insert(
       0,
       CustomerOrder(
@@ -1422,10 +1500,117 @@ class StoreProvider extends ChangeNotifier {
         customerName: customer.nama,
         status: 'PENDING',
         items: items,
+        courierName: courierName,
+        trackingNumber: resi,
+        deliveryAddress: addr.isEmpty ? '-' : addr,
+        recipientPhone: customer.telepon.isEmpty ? '-' : customer.telepon,
+        estimatedDelivery: courierName == 'Ambil di Toko'
+            ? 'Siap diambil setelah dikemas'
+            : 'Estimasi tiba 1-2 hari',
+        trackingHistory: [
+          OrderTrackingEvent(
+            status: 'PENDING',
+            title: 'Pesanan dibuat',
+            description:
+                'Pesanan dibuat untuk ${customer.nama} ($courierName). Menunggu konfirmasi & pengemasan.',
+            location: activeBranch.name,
+            timestamp: now,
+            updatedBy: _currentUser?.fullName ?? _operatorName,
+          ),
+        ],
       ),
     );
     await _persist();
     notifyListeners();
+  }
+
+  Future<({bool ok, String message})> updateOrderTracking({
+    required String orderId,
+    required String status,
+    String? courierName,
+    String? trackingNumber,
+    String? location,
+    String? note,
+    String? estimatedDelivery,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) {
+      return (ok: false, message: 'Pesanan tidak ditemukan.');
+    }
+    final target = _orders[idx];
+    final now = DateTime.now();
+    final nextCourier = (courierName != null && courierName.trim().isNotEmpty)
+        ? courierName.trim()
+        : target.courierName;
+    final nextResi = (trackingNumber != null && trackingNumber.trim().isNotEmpty)
+        ? trackingNumber.trim()
+        : (target.trackingNumber.isNotEmpty
+            ? target.trackingNumber
+            : _generateTrackingNumber(nextCourier, now));
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+    final defaultLoc = status == 'SAMPAI' || status == 'SELESAI'
+        ? (target.deliveryAddress != '-' ? target.deliveryAddress : 'Alamat Penerima')
+        : status == 'DIKIRIM'
+            ? 'Dalam Perjalanan ($nextCourier)'
+            : ((_currentUser != null && _currentUser!.storeName.isNotEmpty)
+                ? _currentUser!.storeName
+                : activeBranch.name);
+    final nextLocation = (location != null && location.trim().isNotEmpty)
+        ? location.trim()
+        : defaultLoc;
+    final desc = (note != null && note.trim().isNotEmpty)
+        ? note.trim()
+        : _defaultTrackingDesc(status, nextCourier);
+
+    final event = OrderTrackingEvent(
+      status: status,
+      title: _defaultTrackingTitle(status),
+      description: desc,
+      location: nextLocation,
+      timestamp: now,
+      updatedBy: actor,
+    );
+
+    final nextEta = (estimatedDelivery != null && estimatedDelivery.trim().isNotEmpty)
+        ? estimatedDelivery.trim()
+        : (status == 'SELESAI'
+            ? 'Telah diterima'
+            : status == 'SAMPAI'
+                ? 'Sudah tiba di tujuan'
+                : status == 'DIBATALKAN'
+                    ? 'Dibatalkan'
+                    : target.estimatedDelivery);
+
+    _orders[idx] = target.copyWith(
+      status: status,
+      courierName: nextCourier,
+      trackingNumber: nextResi,
+      estimatedDelivery: nextEta,
+      trackingHistory: [event, ...target.trackingHistory],
+    );
+
+    _recordSecurityLog(
+      event: 'ORDER_TRACK_UPDATE',
+      detail: '${target.orderNo} -> $status ($nextCourier • Resi: $nextResi)',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Status pesanan ${target.orderNo} diperbarui ke ${_orders[idx].statusLabel}.',
+    );
+  }
+
+  Future<({bool ok, String message})> buyerConfirmOrderReceived(
+    String orderId,
+  ) async {
+    return updateOrderTracking(
+      orderId: orderId,
+      status: 'SELESAI',
+      note: 'Pembeli mengonfirmasi paket telah diterima dengan baik.',
+    );
   }
 
   // Authentication, Role & Shift Attendance (with SHA-256 + Brute-Force Protection)
@@ -1544,13 +1729,33 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<CustomerOrder> submitCustomerSelfOrder() async {
+  Future<CustomerOrder> submitCustomerSelfOrder({
+    String courierName = 'Kurir Toko GSI',
+    String? deliveryAddress,
+    String? note,
+  }) async {
     final now = DateTime.now();
     final customer = activeCustomer;
     final orderItems = List<CartItem>.from(_cart);
     final orderTotal = orderItems.fold<double>(0, (sum, i) => sum + i.subtotal);
     final orderCustomerId =
         _currentUser?.linkedCustomerId ?? _currentUser?.id ?? customer.id;
+    final addr = (deliveryAddress != null && deliveryAddress.trim().isNotEmpty)
+        ? deliveryAddress.trim()
+        : ((_currentUser?.address.isNotEmpty ?? false)
+            ? _currentUser!.address
+            : customer.alamat);
+    final phone = (_currentUser?.phone.isNotEmpty ?? false)
+        ? _currentUser!.phone
+        : customer.telepon;
+    final resi = _generateTrackingNumber(courierName, now);
+    final eta = courierName == 'Ambil di Toko'
+        ? 'Siap diambil setelah dikemas'
+        : courierName == 'GoSend / Grab'
+            ? 'Estimasi tiba hari ini (Instan)'
+            : 'Estimasi tiba 1-2 hari';
+    final cleanNote = note?.trim() ?? '';
+
     final order = CustomerOrder(
       id: 'ord-${now.millisecondsSinceEpoch}',
       orderNo: AppFormatters.generateInvoice('ORD'),
@@ -1561,6 +1766,23 @@ class StoreProvider extends ChangeNotifier {
           '${_currentUser?.fullName ?? customer.nama} ($activePriceLabel)',
       status: 'PENDING',
       items: orderItems,
+      courierName: courierName,
+      trackingNumber: resi,
+      deliveryAddress: addr.isEmpty ? '-' : addr,
+      recipientPhone: phone.isEmpty ? '-' : phone,
+      estimatedDelivery: eta,
+      trackingHistory: [
+        OrderTrackingEvent(
+          status: 'PENDING',
+          title: 'Pesanan dibuat',
+          description: cleanNote.isNotEmpty
+              ? 'Pesanan terkirim via $courierName. Catatan: $cleanNote'
+              : 'Pesanan berhasil dibuat via $courierName dan menunggu konfirmasi toko GSI.',
+          location: activeBranch.name,
+          timestamp: now,
+          updatedBy: _currentUser?.fullName ?? customer.nama,
+        ),
+      ],
     );
     _orders.insert(0, order);
     _addUserSpending(

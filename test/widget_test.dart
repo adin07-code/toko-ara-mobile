@@ -355,4 +355,66 @@ void main() {
       isTrue,
     );
   });
+
+  test('Shopee/Tokopedia-style Order Tracking lifecycle (PENDING -> DIKEMAS -> DIKIRIM -> SAMPAI -> SELESAI)', () async {
+    final store = StoreProvider();
+    await store.init();
+    final prod = _sampleTestProduct();
+    await store.saveProduct(prod);
+
+    // 1. Pembeli login & checkout via J&T Express
+    expect(await store.login(username: 'pembeli', password: 'pembeli'), isTrue);
+    store.addToCart(prod, qty: 2);
+    final created = await store.submitCustomerSelfOrder(
+      courierName: 'J&T Express',
+      deliveryAddress: 'Jl. Siliwangi No. 99, Tasikmalaya',
+    );
+    expect(created.normalizedStatus, 'PENDING');
+    expect(created.stageIndex, 0);
+    expect(created.courierName, 'J&T Express');
+    expect(created.trackingNumber.startsWith('JNT'), isTrue);
+    expect(created.trackingHistory.length, 1);
+
+    // 2. Admin updates tracking stages with custom location & note
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+
+    await store.updateOrderTracking(orderId: created.id, status: 'DIKEMAS');
+    expect(store.orders.first.stageIndex, 1);
+
+    await store.updateOrderTracking(
+      orderId: created.id,
+      status: 'DIKIRIM',
+      courierName: 'J&T Express',
+      trackingNumber: 'JNT9988776655',
+      location: 'Hub Sortir Tasikmalaya',
+      note: 'Paket sedang diantar kurir ke alamat penerima',
+    );
+    final shipped = store.orders.first;
+    expect(shipped.stageIndex, 2);
+    expect(shipped.trackingNumber, 'JNT9988776655');
+    expect(shipped.latestEvent!.location, 'Hub Sortir Tasikmalaya');
+
+    await store.updateOrderTracking(orderId: created.id, status: 'SAMPAI');
+    expect(store.orders.first.stageIndex, 3);
+
+    // 3. Pembeli confirms order received ("Pesanan Diterima") -> SELESAI
+    await store.logout();
+    expect(await store.login(username: 'pembeli', password: 'pembeli'), isTrue);
+    final doneRes = await store.buyerConfirmOrderReceived(created.id);
+    expect(doneRes.ok, isTrue);
+
+    final completed = store.orders.first;
+    expect(completed.normalizedStatus, 'SELESAI');
+    expect(completed.stageIndex, 4);
+    expect(completed.trackingHistory.length, 5);
+
+    // 4. Reload verifies full tracking history persists intact
+    final reloaded = StoreProvider();
+    await reloaded.init();
+    final persisted = reloaded.orders.firstWhere((o) => o.id == created.id);
+    expect(persisted.normalizedStatus, 'SELESAI');
+    expect(persisted.trackingNumber, 'JNT9988776655');
+    expect(persisted.trackingHistory.length, 5);
+  });
 }

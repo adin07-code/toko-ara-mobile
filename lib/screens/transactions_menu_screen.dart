@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/responsive.dart';
 import '../widgets/admin_user_manager_sheet.dart';
+import '../widgets/order_tracking_sheet.dart';
 
 class TransactionsMenuScreen extends StatelessWidget {
   final VoidCallback onGoToPos;
@@ -104,12 +105,12 @@ class TransactionsMenuScreen extends StatelessWidget {
           onTap: () => _openResellerReviewSheet(context, store),
         ),
       _MenuAction(
-        title: 'Pesanan Pelanggan (Order)',
+        title: 'Pesanan & Lacak Pengiriman',
         subtitle:
-            '${store.orders.where((o) => o.status == 'PENDING').length} pesanan sedang menunggu',
-        icon: Icons.shopping_bag_rounded,
+            '${store.orders.where((o) => o.normalizedStatus != 'SELESAI' && !o.isCancelled).length} pesanan aktif • Update status & resi',
+        icon: Icons.local_shipping_rounded,
         color: Colors.indigo,
-        onTap: () => _openCreateOrderSheet(context, store),
+        onTap: () => _openOrderManagerSheet(context, store),
       ),
       _MenuAction(
         title: 'Label Harga & Barcode',
@@ -816,6 +817,233 @@ class TransactionsMenuScreen extends StatelessWidget {
               child: const Text('SIMPAN'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openOrderManagerSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    String filter = 'SEMUA';
+    const filters = [
+      (code: 'SEMUA', label: 'Semua'),
+      (code: 'PENDING', label: 'Menunggu'),
+      (code: 'DIKEMAS', label: 'Dikemas'),
+      (code: 'DIKIRIM', label: 'Dikirim'),
+      (code: 'SELESAI', label: 'Selesai'),
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Consumer<StoreProvider>(
+          builder: (_, st, _) {
+            final orders = st.orders.where((o) {
+              if (filter == 'SEMUA') return true;
+              if (filter == 'DIKIRIM') {
+                return o.normalizedStatus == 'DIKIRIM' ||
+                    o.normalizedStatus == 'SAMPAI';
+              }
+              return o.normalizedStatus == filter;
+            }).toList();
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.82,
+              maxChildSize: 0.94,
+              builder: (_, scrollCtrl) => Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Kelola & Lacak Pesanan',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 17),
+                          label: const Text('Buat Order'),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _openCreateOrderSheet(context, st);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 34,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: filters.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, idx) {
+                          final f = filters[idx];
+                          return ChoiceChip(
+                            label: Text(
+                              f.label,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            selected: filter == f.code,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) =>
+                                setSheetState(() => filter = f.code),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: orders.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Belum ada pesanan pada kategori ini.',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            )
+                          : ListView.separated(
+                              controller: scrollCtrl,
+                              itemCount: orders.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, idx) {
+                                final ord = orders[idx];
+                                final stColor =
+                                    orderStatusColor(ord.normalizedStatus);
+                                return Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${ord.orderNo} • ${ord.customerName}',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: stColor.withValues(
+                                                  alpha: 0.12,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                ord.statusLabel,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: stColor,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${ord.courierName}'
+                                          '${ord.trackingNumber.isNotEmpty ? " • Resi: ${ord.trackingNumber}" : ""}\n'
+                                          '${ord.items.length} barang • Total ${AppFormatters.rupiah(ord.total)}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: ElevatedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.local_shipping_rounded,
+                                                  size: 16,
+                                                ),
+                                                label: const Text(
+                                                  'Lacak & Update',
+                                                ),
+                                                onPressed: () =>
+                                                    showOrderTrackingSheet(
+                                                  context,
+                                                  orderId: ord.id,
+                                                  isStaff: true,
+                                                ),
+                                              ),
+                                            ),
+                                            if (ord.normalizedStatus ==
+                                                    'PENDING' ||
+                                                ord.normalizedStatus ==
+                                                    'DIKEMAS') ...[
+                                              const SizedBox(width: 8),
+                                              OutlinedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.point_of_sale_rounded,
+                                                  size: 16,
+                                                ),
+                                                label: const Text('Kasir'),
+                                                onPressed: () {
+                                                  st.loadOrderToCart(ord);
+                                                  Navigator.pop(ctx);
+                                                  onGoToPos();
+                                                },
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

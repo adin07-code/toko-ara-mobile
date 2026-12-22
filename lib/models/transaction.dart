@@ -410,15 +410,77 @@ class DebtPaymentRecord {
       );
 }
 
+class OrderTrackingEvent {
+  final String status; // PENDING, DIKEMAS, DIKIRIM, SAMPAI, SELESAI, DIBATALKAN
+  final String title;
+  final String description;
+  final String location;
+  final DateTime timestamp;
+  final String updatedBy;
+
+  const OrderTrackingEvent({
+    required this.status,
+    required this.title,
+    required this.description,
+    this.location = 'GSI PUSAT',
+    required this.timestamp,
+    this.updatedBy = 'SISTEM GSI',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'status': status,
+        'title': title,
+        'description': description,
+        'location': location,
+        'timestamp': timestamp.toIso8601String(),
+        'updatedBy': updatedBy,
+      };
+
+  factory OrderTrackingEvent.fromJson(Map<String, dynamic> json) =>
+      OrderTrackingEvent(
+        status: json['status'] as String? ?? 'PENDING',
+        title: json['title'] as String? ?? 'Update Pesanan',
+        description: json['description'] as String? ?? '',
+        location: json['location'] as String? ?? 'GSI PUSAT',
+        timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ??
+            DateTime.now(),
+        updatedBy: json['updatedBy'] as String? ?? 'SISTEM GSI',
+      );
+}
+
 class CustomerOrder {
+  static const List<String> stageOrder = [
+    'PENDING',
+    'DIKEMAS',
+    'DIKIRIM',
+    'SAMPAI',
+    'SELESAI',
+  ];
+
+  static const List<String> courierOptions = [
+    'Kurir Toko GSI',
+    'Ambil di Toko',
+    'J&T Express',
+    'JNE Reguler',
+    'SiCepat',
+    'SPX Express',
+    'GoSend / Grab',
+  ];
+
   final String id;
   final String orderNo;
   final DateTime date;
   final String cabang;
   final String customerId;
   final String customerName;
-  final String status; // PENDING, DIPROSES, SELESAI
+  final String status; // PENDING, DIKEMAS, DIKIRIM, SAMPAI, SELESAI, DIBATALKAN
   final List<CartItem> items;
+  final String courierName;
+  final String trackingNumber;
+  final String deliveryAddress;
+  final String recipientPhone;
+  final String estimatedDelivery;
+  final List<OrderTrackingEvent> trackingHistory;
 
   const CustomerOrder({
     required this.id,
@@ -429,11 +491,58 @@ class CustomerOrder {
     required this.customerName,
     required this.status,
     required this.items,
+    this.courierName = 'Kurir Toko GSI',
+    this.trackingNumber = '',
+    this.deliveryAddress = '-',
+    this.recipientPhone = '-',
+    this.estimatedDelivery = 'Estimasi 1-2 hari kerja',
+    this.trackingHistory = const [],
   });
 
   double get total => items.fold(0, (sum, i) => sum + i.subtotal);
 
-  CustomerOrder copyWith({String? status}) => CustomerOrder(
+  String get normalizedStatus => status == 'DIPROSES' ? 'DIKEMAS' : status;
+
+  bool get isCancelled => normalizedStatus == 'DIBATALKAN';
+
+  int get stageIndex {
+    if (isCancelled) return -1;
+    final idx = stageOrder.indexOf(normalizedStatus);
+    return idx == -1 ? 0 : idx;
+  }
+
+  String get statusLabel {
+    switch (normalizedStatus) {
+      case 'PENDING':
+        return 'Menunggu Konfirmasi';
+      case 'DIKEMAS':
+        return 'Sedang Dikemas';
+      case 'DIKIRIM':
+        return 'Dalam Pengiriman';
+      case 'SAMPAI':
+        return 'Tiba di Tujuan';
+      case 'SELESAI':
+        return 'Pesanan Selesai';
+      case 'DIBATALKAN':
+        return 'Dibatalkan';
+      default:
+        return status;
+    }
+  }
+
+  OrderTrackingEvent? get latestEvent =>
+      trackingHistory.isEmpty ? null : trackingHistory.first;
+
+  CustomerOrder copyWith({
+    String? status,
+    String? courierName,
+    String? trackingNumber,
+    String? deliveryAddress,
+    String? recipientPhone,
+    String? estimatedDelivery,
+    List<OrderTrackingEvent>? trackingHistory,
+  }) =>
+      CustomerOrder(
         id: id,
         orderNo: orderNo,
         date: date,
@@ -442,6 +551,12 @@ class CustomerOrder {
         customerName: customerName,
         status: status ?? this.status,
         items: items,
+        courierName: courierName ?? this.courierName,
+        trackingNumber: trackingNumber ?? this.trackingNumber,
+        deliveryAddress: deliveryAddress ?? this.deliveryAddress,
+        recipientPhone: recipientPhone ?? this.recipientPhone,
+        estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
+        trackingHistory: trackingHistory ?? this.trackingHistory,
       );
 
   Map<String, dynamic> toJson() => {
@@ -453,18 +568,50 @@ class CustomerOrder {
         'customerName': customerName,
         'status': status,
         'items': items.map((e) => e.toJson()).toList(),
+        'courierName': courierName,
+        'trackingNumber': trackingNumber,
+        'deliveryAddress': deliveryAddress,
+        'recipientPhone': recipientPhone,
+        'estimatedDelivery': estimatedDelivery,
+        'trackingHistory': trackingHistory.map((e) => e.toJson()).toList(),
       };
 
-  factory CustomerOrder.fromJson(Map<String, dynamic> json) => CustomerOrder(
-        id: json['id'] as String,
-        orderNo: json['orderNo'] as String,
-        date: DateTime.parse(json['date'] as String),
-        cabang: json['cabang'] as String? ?? 'GSI PUSAT',
-        customerId: json['customerId'] as String,
-        customerName: json['customerName'] as String,
-        status: json['status'] as String? ?? 'PENDING',
-        items: (json['items'] as List<dynamic>)
-            .map((e) => CartItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+  factory CustomerOrder.fromJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.parse(json['date'] as String);
+    final rawStatus = json['status'] as String? ?? 'PENDING';
+    final normStatus = rawStatus == 'DIPROSES' ? 'DIKEMAS' : rawStatus;
+    final rawHistory = (json['trackingHistory'] as List<dynamic>?)
+            ?.map((e) => OrderTrackingEvent.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        [];
+    return CustomerOrder(
+      id: json['id'] as String,
+      orderNo: json['orderNo'] as String,
+      date: parsedDate,
+      cabang: json['cabang'] as String? ?? 'GSI PUSAT',
+      customerId: json['customerId'] as String,
+      customerName: json['customerName'] as String,
+      status: normStatus,
+      items: (json['items'] as List<dynamic>)
+          .map((e) => CartItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      courierName: json['courierName'] as String? ?? 'Kurir Toko GSI',
+      trackingNumber: json['trackingNumber'] as String? ?? '',
+      deliveryAddress: json['deliveryAddress'] as String? ?? '-',
+      recipientPhone: json['recipientPhone'] as String? ?? '-',
+      estimatedDelivery:
+          json['estimatedDelivery'] as String? ?? 'Estimasi 1-2 hari kerja',
+      trackingHistory: rawHistory.isNotEmpty
+          ? rawHistory
+          : [
+              OrderTrackingEvent(
+                status: normStatus,
+                title: 'Pesanan dibuat',
+                description: 'Pesanan berhasil masuk ke sistem GSI.',
+                location: json['cabang'] as String? ?? 'GSI PUSAT',
+                timestamp: parsedDate,
+              ),
+            ],
+    );
+  }
 }
