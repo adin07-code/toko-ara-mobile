@@ -24,6 +24,7 @@ class TransactionsMenuScreen extends StatelessWidget {
     final store = context.watch<StoreProvider>();
 
     final isAdmin = store.isAdmin;
+    final hasManager = store.hasBranchManagerAccess;
     final pendingApprovals = store.pendingMemberApplications.length +
         (isAdmin ? store.pendingResellerApplications.length : 0);
     final items = [
@@ -37,7 +38,7 @@ class TransactionsMenuScreen extends StatelessWidget {
       ),
       _MenuAction(
         title: 'Ekspor Laporan CSV / Excel',
-        subtitle: isAdmin
+        subtitle: hasManager
             ? 'Ekspor Penjualan, Jurnal Audit, Tutup Shift, & Stok (.csv)'
             : 'Ekspor Penjualan & Rekap Shift (.csv)',
         icon: Icons.table_view_rounded,
@@ -52,12 +53,24 @@ class TransactionsMenuScreen extends StatelessWidget {
         color: Colors.indigo,
         onTap: () => _openOrderManagerSheet(context, store),
       ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
-          title: 'Kelola Akun & Verifikasi',
+          title: 'Transfer Stok Antar Cabang',
+          subtitle: store.pendingStockTransfersCount > 0
+              ? '${store.pendingStockTransfersCount} transfer aktif • DRAFT → IN_TRANSIT → RECEIVED'
+              : 'Kirim & terima stok antar cabang (${store.branches.length} toko)',
+          icon: Icons.swap_horiz_rounded,
+          color: const Color(0xFF0284C7),
+          onTap: () => _openStockTransferSheet(context, store),
+        ),
+      if (hasManager)
+        _MenuAction(
+          title: isAdmin ? 'Kelola Akun & Verifikasi' : 'Kelola Akun Cabang',
           subtitle: pendingApprovals > 0
               ? '${store.users.length} akun • $pendingApprovals verifikasi menunggu'
-              : '${store.users.length} akun • Edit level, profil, & verifikasi',
+              : (isAdmin
+                  ? '${store.users.length} akun • Edit level, SoD, & verifikasi'
+                  : 'Kelola kasir/kurir cabang ${store.selectedBranchCode}'),
           icon: Icons.manage_accounts_rounded,
           color: AppTheme.primaryRed,
           onTap: () => _openAccountHubSheet(context, store),
@@ -71,7 +84,7 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: const Color(0xFF2563EB),
           onTap: () => _openMemberReviewSheet(context, store),
         ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
           title: 'Persetujuan Void & Diskon',
           subtitle: store.pendingApprovalRequests.isEmpty
@@ -81,11 +94,11 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: Colors.deepOrange.shade700,
           onTap: () => _openApprovalInboxSheet(context, store),
         ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
           title: 'Rekonsiliasi Setoran COD Kurir',
           subtitle: store.unsettledCodOrders.isEmpty
-              ? 'Kas COD terpisah dari laci Kasir (${store.courierSettlements.length} riwayat)'
+              ? 'Kas COD terpisah dari laci Kasir (${store.scopedCourierSettlements.length} riwayat)'
               : '${store.unsettledCodOrders.length} paket COD belum disetor kurir',
           icon: Icons.delivery_dining_rounded,
           color: const Color(0xFF7C3AED),
@@ -94,8 +107,8 @@ class TransactionsMenuScreen extends StatelessWidget {
       if (store.canReceivingRestock)
         _MenuAction(
           title: 'Restok Barang (Pembelian)',
-          subtitle: isAdmin
-              ? 'Tambah stok barang masuk dari supplier'
+          subtitle: hasManager
+              ? 'Tambah stok barang masuk di ${store.selectedBranchCode}'
               : 'Izin Shift Kasir (Receiving / PO Aktif)',
           icon: Icons.add_business_rounded,
           color: const Color(0xFF059669),
@@ -108,7 +121,7 @@ class TransactionsMenuScreen extends StatelessWidget {
         color: Colors.orange.shade700,
         onTap: () => _openReturnSheet(context, store, 'PENJUALAN'),
       ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
           title: 'Retur ke Supplier',
           subtitle: 'Kembalikan barang rusak ke pemasok',
@@ -119,14 +132,14 @@ class TransactionsMenuScreen extends StatelessWidget {
       if (store.canStockOpname)
         _MenuAction(
           title: 'Cek Stok Fisik (Opname)',
-          subtitle: isAdmin
-              ? 'Sesuaikan jumlah barang di rak & aplikasi'
+          subtitle: hasManager
+              ? 'Sesuaikan jumlah barang rak di ${store.selectedBranchCode}'
               : 'Izin Shift Kasir (Stok Opname Aktif)',
           icon: Icons.fact_check_rounded,
           color: AppTheme.primaryRed,
           onTap: () => _openStockOpnameSheet(context, store),
         ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
           title: 'Kasbon / Piutang Pembeli',
           subtitle: 'Total kasbon: ${AppFormatters.rupiah(store.totalReceivables)}',
@@ -134,7 +147,7 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: Colors.amber.shade800,
           onTap: () => _openReceivablesSheet(context, store),
         ),
-      if (isAdmin)
+      if (hasManager)
         _MenuAction(
           title: 'Tagihan / Hutang Supplier',
           subtitle: 'Total tagihan: ${AppFormatters.rupiah(store.totalPayables)}',
@@ -312,7 +325,7 @@ class TransactionsMenuScreen extends StatelessWidget {
       ),
       builder: (ctx) => Consumer<StoreProvider>(
         builder: (_, st, _) {
-          final list = st.approvalRequests;
+          final list = st.scopedApprovalRequests;
           return DraggableScrollableSheet(
             expand: false,
             initialChildSize: 0.78,
@@ -615,13 +628,13 @@ class TransactionsMenuScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
                   ),
                   const SizedBox(height: 6),
-                  if (st.courierSettlements.isEmpty)
+                  if (st.scopedCourierSettlements.isEmpty)
                     const Text(
                       'Belum ada riwayat setoran COD.',
                       style: TextStyle(color: Colors.grey),
                     )
                   else
-                    ...st.courierSettlements.map(
+                    ...st.scopedCourierSettlements.map(
                       (c) => Card(
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
@@ -648,6 +661,454 @@ class TransactionsMenuScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openStockTransferSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    Future<void> showCreateTransferDialog() async {
+      if (store.products.isEmpty || store.branches.length < 2) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Minimal 1 barang dan 2 cabang dibutuhkan untuk membuat Transfer Stok.',
+            ),
+          ),
+        );
+        return;
+      }
+      String fromBranch = store.selectedBranchCode;
+      String toBranch = store.branches
+          .firstWhere(
+            (b) => b.code != fromBranch,
+            orElse: () => store.branches.last,
+          )
+          .code;
+      Product selectedProduct = store.products.first;
+      ProductUnit selectedUnit = selectedProduct.defaultUnit;
+      final qtyCtrl = TextEditingController(text: '5');
+      final noteCtrl = TextEditingController();
+      String? err;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dCtx) => StatefulBuilder(
+          builder: (dCtx, setDialogState) => AlertDialog(
+            title: const Text('Buat Draft Transfer Stok'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: fromBranch,
+                    decoration: const InputDecoration(labelText: 'Cabang Asal'),
+                    items: store.branches
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b.code,
+                            child: Text('${b.code} (${b.name})'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: store.isAdmin
+                        ? (v) {
+                            if (v != null) setDialogState(() => fromBranch = v);
+                          }
+                        : null,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: toBranch,
+                    decoration: const InputDecoration(labelText: 'Cabang Tujuan'),
+                    items: store.branches
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b.code,
+                            child: Text('${b.code} (${b.name})'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => toBranch = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<Product>(
+                    initialValue: selectedProduct,
+                    decoration: const InputDecoration(labelText: 'Produk'),
+                    items: store.products
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(
+                              '${p.namaProduk} (Sedia $fromBranch: ${p.availableAt(fromBranch)})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setDialogState(() {
+                          selectedProduct = v;
+                          selectedUnit = v.defaultUnit;
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Jumlah Kirim (${selectedUnit.satuan})',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (Opsional)',
+                    ),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      err!,
+                      style: const TextStyle(
+                        color: AppTheme.primaryRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dCtx),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final res = await store.createStockTransfer(
+                    fromBranch: fromBranch,
+                    toBranch: toBranch,
+                    product: selectedProduct,
+                    unit: selectedUnit,
+                    qty: int.tryParse(qtyCtrl.text) ?? 0,
+                    note: noteCtrl.text,
+                  );
+                  if (!dCtx.mounted) return;
+                  if (res.ok) {
+                    Navigator.pop(dCtx);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  } else {
+                    setDialogState(() => err = res.message);
+                  }
+                },
+                child: const Text('Simpan Draft'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Future<void> showReceiveDialog(StockTransfer t) async {
+      final recCtrl = TextEditingController(text: '${t.qtySent}');
+      final dmgCtrl = TextEditingController(text: '0');
+      final noteCtrl = TextEditingController();
+      String? err;
+      await showDialog<void>(
+        context: context,
+        builder: (dCtx) => StatefulBuilder(
+          builder: (dCtx, setDialogState) => AlertDialog(
+            title: Text('Terima Transfer ${t.transferNo}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${t.productName} • Dikirim: ${t.qtySent} ${t.satuan} (${t.fromBranch} → ${t.toBranch})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: recCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Jumlah Diterima Baik (qty_received)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: dmgCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Jumlah Rusak/Pecah (qty_damaged)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan Penerimaan',
+                    ),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      err!,
+                      style: const TextStyle(
+                        color: AppTheme.primaryRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dCtx),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                ),
+                onPressed: () async {
+                  final res = await store.receiveStockTransfer(
+                    transferId: t.id,
+                    qtyReceived: int.tryParse(recCtrl.text) ?? 0,
+                    qtyDamaged: int.tryParse(dmgCtrl.text) ?? 0,
+                    note: noteCtrl.text,
+                  );
+                  if (!dCtx.mounted) return;
+                  if (res.ok) {
+                    Navigator.pop(dCtx);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  } else {
+                    setDialogState(() => err = res.message);
+                  }
+                },
+                child: const Text('Konfirmasi Terima'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          final transfers = st.scopedStockTransfers;
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.84,
+            maxChildSize: 0.95,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Transfer Stok Antar Cabang',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Buat'),
+                        onPressed: showCreateTransferDialog,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Alur: DRAFT → APPROVED → IN_TRANSIT → RECEIVED_FULL / RECEIVED_PARTIAL (catat rusak & selisih).',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: transfers.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada transaksi transfer stok antar cabang.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: transfers.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final t = transfers[idx];
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${t.transferNo} • ${t.fromBranch} → ${t.toBranch}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              t.status,
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        '${t.productName} • Minta: ${t.qtyRequested} ${t.satuan}'
+                                        '${t.qtySent > 0 ? " • Kirim: ${t.qtySent}" : ""}'
+                                        '${t.isFinalized && t.status != "CANCELLED" ? " • Baik: ${t.qtyReceived}, Rusak: ${t.qtyDamaged}" : ""}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          if (t.status == 'DRAFT' &&
+                                              st.canManageBranch(t.fromBranch))
+                                            ElevatedButton(
+                                              onPressed: () async {
+                                                final r = await st
+                                                    .approveStockTransfer(t.id);
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(r.message),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Setujui'),
+                                            ),
+                                          if (t.status == 'APPROVED' &&
+                                              st.canManageBranch(t.fromBranch))
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    const Color(0xFF0284C7),
+                                              ),
+                                              onPressed: () async {
+                                                final r = await st
+                                                    .dispatchStockTransfer(t.id);
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(r.message),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Kirim (IN_TRANSIT)'),
+                                            ),
+                                          if (t.status == 'IN_TRANSIT' &&
+                                              st.canManageBranch(t.toBranch))
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    const Color(0xFF059669),
+                                              ),
+                                              onPressed: () =>
+                                                  showReceiveDialog(t),
+                                              child: const Text('Terima Barang'),
+                                            ),
+                                          if (t.status == 'DRAFT' ||
+                                              t.status == 'APPROVED')
+                                            OutlinedButton(
+                                              onPressed: () async {
+                                                final r = await st
+                                                    .cancelStockTransfer(t.id);
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(r.message),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Batal'),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
                 ],
               ),
             ),

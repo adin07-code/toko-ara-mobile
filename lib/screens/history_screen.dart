@@ -21,9 +21,10 @@ class HistoryScreen extends StatelessWidget {
     final store = context.watch<StoreProvider>();
 
     final isAdmin = store.isAdmin;
+    final hasManager = store.hasBranchManagerAccess;
     final tabBarBg = Theme.of(context).cardColor;
     final tabColor = store.isDarkMode ? Colors.white : AppTheme.primaryRed;
-    if (!isAdmin) {
+    if (!hasManager) {
       return ResponsiveContainer(
         maxWidth: 1000,
         child: DefaultTabController(
@@ -60,7 +61,7 @@ class HistoryScreen extends StatelessWidget {
     return ResponsiveContainer(
       maxWidth: 1000,
       child: DefaultTabController(
-        length: 8,
+        length: isAdmin ? 8 : 7,
         child: Column(
           children: [
             Container(
@@ -70,15 +71,15 @@ class HistoryScreen extends StatelessWidget {
                 tabAlignment: TabAlignment.start,
                 labelColor: tabColor,
                 indicatorColor: AppTheme.primaryRed,
-                tabs: const [
-                  Tab(text: 'Penjualan'),
-                  Tab(text: 'Jurnal Audit'),
-                  Tab(text: 'Tutup Shift'),
-                  Tab(text: 'Pembelian & Retur'),
-                  Tab(text: 'Pergerakan Stok'),
-                  Tab(text: 'Piutang / Hutang'),
-                  Tab(text: 'Absensi'),
-                  Tab(text: 'Master & Pemulihan'),
+                tabs: [
+                  const Tab(text: 'Penjualan'),
+                  const Tab(text: 'Jurnal Audit'),
+                  const Tab(text: 'Tutup Shift'),
+                  const Tab(text: 'Pembelian & Retur'),
+                  const Tab(text: 'Pergerakan Stok'),
+                  const Tab(text: 'Piutang / Hutang'),
+                  const Tab(text: 'Absensi'),
+                  if (isAdmin) const Tab(text: 'Master & Pemulihan'),
                 ],
               ),
             ),
@@ -92,7 +93,7 @@ class HistoryScreen extends StatelessWidget {
                   _StockMovementsTab(store: store),
                   _DebtPaymentsTab(store: store),
                   _AttendanceHistoryTab(store: store),
-                  _MasterDataTab(store: store),
+                  if (isAdmin) _MasterDataTab(store: store),
                 ],
               ),
             ),
@@ -346,19 +347,21 @@ class _SalesHistoryTab extends StatelessWidget {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (store.isAdmin && !s.isVoided)
+                if (store.hasBranchManagerAccess &&
+                    store.canManageBranch(s.cabang) &&
+                    !s.isVoided)
                   IconButton(
                     icon: Icon(Icons.undo_rounded, color: Colors.red.shade700),
                     tooltip: 'Void / Reversal Nota',
                     onPressed: () => _showVoidDialog(context, s),
                   )
-                else if (store.isKasir && !s.isVoided)
+                else if (store.isKasir && store.canRequestVoid && !s.isVoided)
                   IconButton(
                     icon: Icon(
                       Icons.approval_rounded,
                       color: Colors.orange.shade800,
                     ),
-                    tooltip: 'Ajukan Void ke Admin',
+                    tooltip: 'Ajukan Void ke Admin/Kepala Cabang',
                     onPressed: () => _showRequestVoidDialog(context, s),
                   ),
                 IconButton(
@@ -547,14 +550,14 @@ class _ShiftClosingsTab extends StatelessWidget {
               ),
             );
           }),
-        if (store.isAdmin) ...[
+        if (store.hasBranchManagerAccess) ...[
           const SizedBox(height: 14),
           const Text(
             'Rekap Setoran COD Kurir (Terpisah dari Laci Kasir)',
             style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
           ),
           const SizedBox(height: 6),
-          if (!hasCod)
+          if (store.scopedCourierSettlements.isEmpty)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(14),
@@ -565,7 +568,7 @@ class _ShiftClosingsTab extends StatelessWidget {
               ),
             )
           else
-            ...store.courierSettlements.map((c) {
+            ...store.scopedCourierSettlements.map((c) {
               final klop = c.variance == 0;
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
@@ -1003,14 +1006,17 @@ class _MasterDataTab extends StatelessWidget {
     final userCtrl = TextEditingController();
     final passCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
+    final terminalCtrl = TextEditingController(text: 'POS-01');
     UserRole role = UserRole.kasir;
+    String branchCode = store.selectedBranchCode;
+    bool forcePass = true;
     PriceTier customerLevel = PriceTier.umum;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: const Text('Tambah Akun User'),
+          title: const Text('Tambah Akun User / Kasir per Toko'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1022,7 +1028,7 @@ class _MasterDataTab extends StatelessWidget {
                 const SizedBox(height: 8),
                 TextField(
                   controller: passCtrl,
-                  decoration: const InputDecoration(labelText: 'Password'),
+                  decoration: const InputDecoration(labelText: 'Password Awal'),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -1039,6 +1045,42 @@ class _MasterDataTab extends StatelessWidget {
                   onChanged: (v) {
                     if (v != null) setState(() => role = v);
                   },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: branchCode,
+                  decoration: const InputDecoration(
+                    labelText: 'Cabang Utama (store_id)',
+                  ),
+                  items: store.branches
+                      .map(
+                        (b) => DropdownMenuItem(
+                          value: b.code,
+                          child: Text('${b.code} • ${b.name}'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => branchCode = v);
+                  },
+                ),
+                if (role == UserRole.kasir || role == UserRole.kepalaCabang) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: terminalCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'ID Terminal POS (misal: POS-01)',
+                    ),
+                  ),
+                ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Wajib ganti password saat login pertama',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: forcePass,
+                  onChanged: (v) => setState(() => forcePass = v),
                 ),
                 if (role == UserRole.pelanggan) ...[
                   const SizedBox(height: 10),
@@ -1072,8 +1114,18 @@ class _MasterDataTab extends StatelessWidget {
                         ? userCtrl.text.trim().toUpperCase()
                         : nameCtrl.text.trim().toUpperCase(),
                     role: role,
-                    defaultBranch: store.selectedBranchCode,
+                    defaultBranch: branchCode,
+                    storeName: branchCode,
+                    terminalId: terminalCtrl.text.trim().isEmpty
+                        ? 'POS-01'
+                        : terminalCtrl.text.trim().toUpperCase(),
+                    forcePasswordChange: forcePass,
                     customerLevel: customerLevel,
+                    canReceivingRestock: role == UserRole.admin || role == UserRole.kepalaCabang,
+                    canStockOpname: role == UserRole.admin || role == UserRole.kepalaCabang,
+                    maxDiscountPercent: role == UserRole.admin
+                        ? 100
+                        : (role == UserRole.kepalaCabang ? 25 : 5),
                   ),
                 );
                 if (ctx.mounted) Navigator.pop(ctx);
@@ -1549,15 +1601,27 @@ class _MasterDataTab extends StatelessWidget {
                 radius: 16,
                 backgroundColor: u.isAdmin
                     ? AppTheme.primaryRed
-                    : u.isKasir
-                        ? Colors.orange.shade700
-                        : Colors.indigo,
+                    : u.isKepalaCabang
+                        ? const Color(0xFF0284C7)
+                        : u.isKasir
+                            ? Colors.orange.shade700
+                            : u.isKurir
+                                ? const Color(0xFF7C3AED)
+                                : u.isResellerRole
+                                    ? const Color(0xFF059669)
+                                    : Colors.indigo,
                 child: Icon(
                   u.isAdmin
                       ? Icons.admin_panel_settings
-                      : u.isKasir
-                          ? Icons.point_of_sale
-                          : Icons.workspace_premium,
+                      : u.isKepalaCabang
+                          ? Icons.supervisor_account_rounded
+                          : u.isKasir
+                              ? Icons.point_of_sale
+                              : u.isKurir
+                                  ? Icons.local_shipping_rounded
+                                  : u.isResellerRole
+                                      ? Icons.storefront_rounded
+                                      : Icons.workspace_premium,
                   size: 16,
                   color: Colors.white,
                 ),

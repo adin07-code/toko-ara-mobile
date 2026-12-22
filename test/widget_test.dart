@@ -120,13 +120,14 @@ void main() {
     final store = StoreProvider();
     await store.init();
 
-    // 0. Fresh DB has 1 dummy account for every category (Admin, Kasir Internal, Kurir, Reseller B2B, 5 Member Tiers, Pelanggan Biasa)
+    // 0. Fresh DB has 1 dummy account for every category (Admin, Kepala Cabang, Kasir Internal, Kurir, Reseller B2B, 5 Member Tiers, Pelanggan Biasa)
     // and all transactional/master tables stay cleanly empty!
     final usernames = store.users.map((x) => x.username).toSet();
     expect(
       usernames,
       equals({
         'admin',
+        'kacab',
         'kasir',
         'kurir',
         'reseller',
@@ -287,8 +288,9 @@ void main() {
 
     final store = StoreProvider();
     await store.init();
-    expect(store.users.length, 10);
+    expect(store.users.length, 11);
     expect(store.users.any((u) => u.username == 'userlama'), isFalse);
+    expect(store.users.any((u) => u.username == 'kacab' && u.isKepalaCabang), isTrue);
     expect(store.users.any((u) => u.username == 'kasir' && u.isKasir), isTrue);
     expect(store.users.any((u) => u.username == 'kurir' && u.isKurir), isTrue);
     expect(store.users.any((u) => u.username == 'reseller' && u.isResellerRole), isTrue);
@@ -469,21 +471,42 @@ void main() {
     expect(adminCsv.contains('VOID'), isTrue);
     expect(ExportService.buildAuditJournalCsv(store.auditJournal).contains('VOID_SALE'), isTrue);
 
-    // 5. Maintenance Reset requires valid Admin password + exact phrase & auto-creates safety backup!
-    final failMaint = await store.maintenanceWipeDatabase(
+    // 5. Maintenance Reset is BLOCKED while pendingSyncCount > 0 (anti data loss!),
+    // then allowed only when sync queue is clean + valid password + exact phrase!
+    expect(store.pendingSyncCount > 0, isTrue);
+    final blockedBySync = await store.maintenanceWipeDatabase(
+      adminPassword: 'admin',
+      confirmationPhrase: 'KONFIRMASI RESET',
+    );
+    expect(blockedBySync.ok, isFalse);
+    expect(blockedBySync.message.contains('Reset diblokir'), isTrue);
+
+    // Wrong password still fails cleanly on fresh synced store
+    final cleanStore = StoreProvider();
+    await cleanStore.init();
+    expect(await cleanStore.login(username: 'admin', password: 'admin'), isTrue);
+    // Start fresh store with 0 pending sync queue
+    SharedPreferences.setMockInitialValues({});
+    final syncedStore = StoreProvider();
+    await syncedStore.init();
+    expect(await syncedStore.login(username: 'admin', password: 'admin'), isTrue);
+    await syncedStore.saveProduct(prod);
+    expect(syncedStore.pendingSyncCount, 0);
+
+    final failMaint = await syncedStore.maintenanceWipeDatabase(
       adminPassword: 'wrong',
       confirmationPhrase: 'KONFIRMASI RESET',
     );
     expect(failMaint.ok, isFalse);
 
-    final okMaint = await store.maintenanceWipeDatabase(
+    final okMaint = await syncedStore.maintenanceWipeDatabase(
       adminPassword: 'admin',
       confirmationPhrase: 'KONFIRMASI RESET',
     );
     expect(okMaint.ok, isTrue);
-    expect(store.products, isEmpty);
+    expect(syncedStore.products, isEmpty);
     expect(
-      store.scheduledBackups.any((b) => b.label.contains('Pre-Maintenance')),
+      syncedStore.scheduledBackups.any((b) => b.label.contains('Pre-Maintenance')),
       isTrue,
     );
   });
@@ -686,5 +709,129 @@ void main() {
       store.users.firstWhere((u) => u.username == 'reseller').usedCredit,
       0,
     );
+  });
+
+  test('v2.2.0 Multi-Toko, Kepala Cabang RBAC, Stock Transfer (IN_TRANSIT/DAMAGED), Paid-Only Tier Upgrade & Force Password', () async {
+    final store = StoreProvider();
+    await store.init();
+    final prod = _sampleTestProduct(); // 100 at GSI PUSAT
+    await store.saveProduct(prod);
+
+    // 1. Admin creates Stock Transfer GSI PUSAT -> CBG-01 (DRAFT -> APPROVED -> IN_TRANSIT -> RECEIVED_PARTIAL with damaged!)
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    final draft = await store.createStockTransfer(
+      fromBranch: 'GSI PUSAT',
+      toBranch: 'CBG-01',
+      product: prod,
+      unit: prod.defaultUnit,
+      qty: 20,
+      note: 'Suplai perdana Cabang 1',
+    );
+    expect(draft.ok, isTrue);
+    final trfId = draft.transfer!.id;
+    expect((await store.approveStockTransfer(trfId)).ok, isTrue);
+    expect((await store.dispatchStockTransfer(trfId)).ok, isTrue);
+    expect(store.products.first.onHandAt('GSI PUSAT'), 80);
+    expect(store.products.first.inTransitAt('CBG-01'), 20);
+
+    // 2. Kepala Cabang (kacab) is strictly locked to CBG-01, cannot switch to GSI PUSAT, cannot access Cloud Sync,
+    // and receives the transfer at CBG-01 with 18 good + 2 damaged -> RECEIVED_PARTIAL + damage journal!
+    await store.logout();
+    expect(await store.login(username: 'kacab', password: 'kacab', branchCode: 'GSI PUSAT'), isTrue);
+    expect(store.isKepalaCabang, isTrue);
+    expect(store.selectedBranchCode, 'CBG-01'); // Locked! Ignored GSI PUSAT!
+    expect(store.canManageCloudSync, isFalse);
+    store.setBranch('GSI PUSAT');
+    expect(store.selectedBranchCode, 'CBG-01'); // Cannot freely switch!
+
+    final rec = await store.receiveStockTransfer(
+      transferId: trfId,
+      qtyReceived: 18,
+      qtyDamaged: 2,
+      note: '2 dus sobek saat perjalanan',
+    );
+    expect(rec.ok, isTrue);
+    expect(store.stockTransfers.first.status, 'RECEIVED_PARTIAL');
+    expect(store.products.first.onHandAt('CBG-01'), 18);
+    expect(store.products.first.inTransitAt('CBG-01'), 0);
+    expect(store.auditJournal.any((j) => j.type == 'TRANSFER_DAMAGE_LOSS'), isTrue);
+
+    // 3. Structured Invoice Format at CBG-01: CBG01-KCB01-YYYYMMDD-0001
+    store.addToCart(store.products.first, qty: 2);
+    final cbgSale = await store.completeSale(paymentMethod: 'TUNAI', paidAmount: 30000);
+    expect(cbgSale.invoiceNo.startsWith('CBG01-KCB01-'), isTrue);
+    expect(store.products.first.onHandAt('CBG-01'), 16);
+
+    // 4. Paid-Only Member Upgrade: unpaid COD order does NOT upgrade Member Biasa until Courier collects COD!
+    await store.logout();
+    expect(await store.login(username: 'member', password: 'member'), isTrue);
+    expect(store.currentUser!.memberTier, MemberTier.biasa);
+    store.addToCart(store.products.first, qty: 40); // > Rp 500.000
+    final unpaidCod = await store.submitCustomerSelfOrder(
+      paymentMethod: 'COD',
+      courierName: 'Kurir Toko GSI',
+    );
+    // Still Member Biasa because COD is NOT yet paid!
+    expect(store.currentUser!.memberTier, MemberTier.biasa);
+    expect(store.currentUser!.totalSpent, 0);
+    // Stock was reserved at routed branch!
+    expect(store.products.first.reservedAt(unpaidCod.cabang), 40);
+
+    // Courier collects COD -> NOW Member Biasa upgrades to Bronze!
+    await store.logout();
+    expect(await store.login(username: 'kurir', password: 'kurir'), isTrue);
+    expect(
+      (await store.courierConfirmDelivery(
+        orderId: unpaidCod.id,
+        recipientName: 'Member Biasa',
+        proofPhotoNote: 'POD-COD-99',
+        codCollected: true,
+      ))
+          .ok,
+      isTrue,
+    );
+    expect(
+      store.users.firstWhere((u) => u.username == 'member').memberTier,
+      MemberTier.bronze,
+    );
+
+    // 5. Force Password Change Gate + Temporary Branch Assignment by Admin
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    await store.addUser(
+      const AppUser(
+        id: 'usr-kasir-cbg1',
+        username: 'kasircbg1',
+        password: 'init123',
+        fullName: 'KASIR CABANG 1',
+        role: UserRole.kasir,
+        defaultBranch: 'CBG-01',
+        terminalId: 'POS-02',
+        forcePasswordChange: true,
+      ),
+    );
+    await store.logout();
+    expect(await store.login(username: 'kasircbg1', password: 'init123'), isTrue);
+    expect(store.requiresPasswordChange, isTrue);
+    expect(store.selectedBranchCode, 'CBG-01');
+    // Reusing old password is rejected
+    expect((await store.completeForcedPasswordChange(newPassword: 'init123')).ok, isFalse);
+    // New valid password clears gate
+    expect((await store.completeForcedPasswordChange(newPassword: 'baru2026')).ok, isTrue);
+    expect(store.requiresPasswordChange, isFalse);
+
+    // Admin assigns kasircbg1 temporarily to GSI PUSAT for 12 hours
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    final tempRes = await store.assignUserBranchTemporarily(
+      userId: 'usr-kasir-cbg1',
+      targetBranch: 'GSI PUSAT',
+      duration: const Duration(hours: 12),
+      reason: 'Bantuan shift ramai',
+    );
+    expect(tempRes.ok, isTrue);
+    await store.logout();
+    expect(await store.login(username: 'kasircbg1', password: 'baru2026'), isTrue);
+    expect(store.selectedBranchCode, 'GSI PUSAT');
   });
 }

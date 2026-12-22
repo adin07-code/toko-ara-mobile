@@ -214,6 +214,10 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
+    if (store.requiresPasswordChange) {
+      return _ForcePasswordChangeScreen(store: store);
+    }
+
     if (store.isKurir) {
       return PopScope(
         canPop: kIsWeb,
@@ -238,11 +242,11 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
-    final isAdmin = store.isAdmin;
+    final hasManagerTabs = store.hasBranchManagerAccess;
     final isDark = store.isDarkMode;
-    final titles = isAdmin
-        ? const [
-            'Beranda Toko',
+    final titles = hasManagerTabs
+        ? [
+            store.isKepalaCabang ? 'Beranda Cabang' : 'Beranda Toko',
             'Kasir',
             'Daftar Barang',
             'Menu Lainnya',
@@ -255,7 +259,7 @@ class _HomeShellState extends State<HomeShell> {
             'Riwayat',
           ];
 
-    final pages = isAdmin
+    final pages = hasManagerTabs
         ? [
             DashboardScreen(onNavigateTab: _navigateTo),
             const PosScreen(),
@@ -272,7 +276,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final safeIndex = _currentIndex.clamp(0, pages.length - 1);
 
-    final navItems = isAdmin
+    final navItems = hasManagerTabs
         ? [
             const _NavItemMeta(
               icon: Icons.home_outlined,
@@ -371,8 +375,10 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     Text(
                       store.isKasir
-                          ? '${(store.currentUser?.storeName.isNotEmpty ?? false) ? store.currentUser!.storeName : store.activeBranch.name} • ${store.currentUser?.fullName ?? store.operatorName} (KASIR TOKO)'
-                          : '${store.activeBranch.name} • ${store.operatorName} (ADMIN / DEV)',
+                          ? '🔒 ${store.selectedBranchCode} • ${store.currentUser?.fullName ?? store.operatorName} (KASIR • ${store.currentUser?.terminalId ?? "POS-01"})'
+                          : store.isKepalaCabang
+                              ? '🔒 ${store.selectedBranchCode} • ${store.currentUser?.fullName ?? store.operatorName} (KEPALA CABANG)'
+                              : '${store.activeBranch.name} • ${store.operatorName} (ADMIN / DEV)',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: Colors.white70),
                     ),
@@ -382,6 +388,32 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           actions: [
+            if (store.canSwitchBranchFreely && store.branches.length > 1)
+              PopupMenuButton<String>(
+                tooltip: 'Pindah Cabang Aktif (Admin)',
+                icon: const Icon(Icons.store_mall_directory_rounded),
+                onSelected: (code) => store.setBranch(code),
+                itemBuilder: (_) => store.branches
+                    .map(
+                      (b) => PopupMenuItem<String>(
+                        value: b.code,
+                        child: Row(
+                          children: [
+                            Icon(
+                              b.code == store.selectedBranchCode
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              size: 16,
+                              color: AppTheme.primaryRed,
+                            ),
+                            const SizedBox(width: 8),
+                            Text('${b.code} • ${b.name}'),
+                          ],
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
             IconButton(
               tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
               icon: Icon(
@@ -619,6 +651,135 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                 );
               }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ForcePasswordChangeScreen extends StatefulWidget {
+  final StoreProvider store;
+
+  const _ForcePasswordChangeScreen({required this.store});
+
+  @override
+  State<_ForcePasswordChangeScreen> createState() =>
+      _ForcePasswordChangeScreenState();
+}
+
+class _ForcePasswordChangeScreenState
+    extends State<_ForcePasswordChangeScreen> {
+  final _newPassCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  String? _err;
+
+  @override
+  void dispose() {
+    _newPassCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.store.currentUser;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Wajib Ganti Password'),
+        backgroundColor: AppTheme.primaryRed,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Card(
+            margin: const EdgeInsets.all(20),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(
+                    Icons.lock_reset_rounded,
+                    size: 46,
+                    color: AppTheme.primaryRed,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Halo, ${user?.fullName ?? "Operator"}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Demi keamanan, akun Anda wajib mengganti password bawaan sebelum mulai transaksi di cabang ${user?.effectiveBranch ?? "GSI PUSAT"}.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    key: const Key('force_new_password_field'),
+                    controller: _newPassCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Password Baru (min. 4 karakter)',
+                      prefixIcon: Icon(Icons.lock_outline_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('force_confirm_password_field'),
+                    controller: _confirmCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Konfirmasi Password Baru',
+                      prefixIcon: Icon(Icons.lock_rounded),
+                    ),
+                  ),
+                  if (_err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _err!,
+                      style: const TextStyle(
+                        color: AppTheme.primaryRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    key: const Key('force_change_password_submit'),
+                    icon: const Icon(Icons.verified_user_rounded),
+                    label: const Text('Simpan Password Baru'),
+                    onPressed: () async {
+                      if (_newPassCtrl.text.trim() !=
+                          _confirmCtrl.text.trim()) {
+                        setState(() => _err = 'Konfirmasi password tidak cocok.');
+                        return;
+                      }
+                      final res =
+                          await widget.store.completeForcedPasswordChange(
+                        newPassword: _newPassCtrl.text,
+                      );
+                      if (!res.ok && mounted) {
+                        setState(() => _err = res.message);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => widget.store.logout(),
+                    child: const Text('Batal & Keluar'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -165,7 +165,10 @@ class Product {
   final String coa;
   final String produkGroup;
   final String jenisProduk;
-  final int stockBase; // Stok dalam satuan terkecil (isiPacking = 1)
+  final int stockBase; // Total stok gabungan lintas cabang (satuan terkecil)
+  final Map<String, int> stockByStore; // Isolasi stok on_hand per cabang
+  final Map<String, int> reservedByStore; // Stok ter-reservasi pesanan aktif per cabang
+  final Map<String, int> inTransitByStore; // Stok IN_TRANSIT masuk ke cabang tujuan
   final List<ProductUnit> units;
 
   const Product({
@@ -187,8 +190,68 @@ class Product {
     this.produkGroup = 'SEMBAKO',
     this.jenisProduk = 'BARANG DAGANG',
     this.stockBase = 0,
+    this.stockByStore = const {},
+    this.reservedByStore = const {},
+    this.inTransitByStore = const {},
     required this.units,
   });
+
+  int onHandAt(String storeCode) {
+    if (stockByStore.isEmpty) {
+      return storeCode == 'GSI PUSAT' ? stockBase : 0;
+    }
+    return stockByStore[storeCode] ?? 0;
+  }
+
+  int reservedAt(String storeCode) => reservedByStore[storeCode] ?? 0;
+
+  int availableAt(String storeCode) {
+    final avail = onHandAt(storeCode) - reservedAt(storeCode);
+    return avail < 0 ? 0 : avail;
+  }
+
+  int inTransitAt(String storeCode) => inTransitByStore[storeCode] ?? 0;
+
+  Product withStoreStockDelta(String storeCode, int delta) {
+    final nextMap = Map<String, int>.from(
+      stockByStore.isEmpty ? {'GSI PUSAT': stockBase} : stockByStore,
+    );
+    final nextVal = (nextMap[storeCode] ?? 0) + delta;
+    nextMap[storeCode] = nextVal < 0 ? 0 : nextVal;
+    final total = nextMap.values.fold<int>(0, (s, v) => s + v);
+    return copyWith(stockBase: total, stockByStore: nextMap);
+  }
+
+  Product withStoreStockAbsolute(String storeCode, int actualQty) {
+    final nextMap = Map<String, int>.from(
+      stockByStore.isEmpty ? {'GSI PUSAT': stockBase} : stockByStore,
+    );
+    nextMap[storeCode] = actualQty < 0 ? 0 : actualQty;
+    final total = nextMap.values.fold<int>(0, (s, v) => s + v);
+    return copyWith(stockBase: total, stockByStore: nextMap);
+  }
+
+  Product withStoreReservedDelta(String storeCode, int delta) {
+    final nextMap = Map<String, int>.from(reservedByStore);
+    final nextVal = (nextMap[storeCode] ?? 0) + delta;
+    if (nextVal <= 0) {
+      nextMap.remove(storeCode);
+    } else {
+      nextMap[storeCode] = nextVal;
+    }
+    return copyWith(reservedByStore: nextMap);
+  }
+
+  Product withStoreInTransitDelta(String storeCode, int delta) {
+    final nextMap = Map<String, int>.from(inTransitByStore);
+    final nextVal = (nextMap[storeCode] ?? 0) + delta;
+    if (nextVal <= 0) {
+      nextMap.remove(storeCode);
+    } else {
+      nextMap[storeCode] = nextVal;
+    }
+    return copyWith(inTransitByStore: nextMap);
+  }
 
   ProductUnit get defaultUnit => units.first;
 
@@ -248,6 +311,9 @@ class Product {
     String? produkGroup,
     String? jenisProduk,
     int? stockBase,
+    Map<String, int>? stockByStore,
+    Map<String, int>? reservedByStore,
+    Map<String, int>? inTransitByStore,
     List<ProductUnit>? units,
   }) {
     return Product(
@@ -269,6 +335,9 @@ class Product {
       produkGroup: produkGroup ?? this.produkGroup,
       jenisProduk: jenisProduk ?? this.jenisProduk,
       stockBase: stockBase ?? this.stockBase,
+      stockByStore: stockByStore ?? this.stockByStore,
+      reservedByStore: reservedByStore ?? this.reservedByStore,
+      inTransitByStore: inTransitByStore ?? this.inTransitByStore,
       units: units ?? this.units,
     );
   }
@@ -292,33 +361,54 @@ class Product {
         'produkGroup': produkGroup,
         'jenisProduk': jenisProduk,
         'stockBase': stockBase,
+        'stockByStore': stockByStore,
+        'reservedByStore': reservedByStore,
+        'inTransitByStore': inTransitByStore,
         'units': units.map((e) => e.toJson()).toList(),
       };
 
-  factory Product.fromJson(Map<String, dynamic> json) => Product(
-        id: json['id'] as String,
-        namaProduk: json['namaProduk'] as String,
-        namaLain: json['namaLain'] as String? ?? '',
-        flagPenting: json['flagPenting'] as bool? ?? false,
-        rak: json['rak'] as String? ?? 'RAK-A1',
-        baki: json['baki'] as String? ?? 'BAKI-1',
-        cabangList: (json['cabangList'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            const ['GSI PUSAT'],
-        supplier: json['supplier'] as String? ?? 'SUPPLIER UMUM',
-        gudangDo: json['gudangDo'] as String? ?? 'GSI PUSAT',
-        noDiscount: json['noDiscount'] as bool? ?? false,
-        lock: json['lock'] as bool? ?? false,
-        tampil: json['tampil'] as bool? ?? true,
-        jualKurangPokok: json['jualKurangPokok'] as bool? ?? false,
-        jasa: json['jasa'] as bool? ?? false,
-        coa: json['coa'] as String? ?? '1-1400 Persediaan Barang',
-        produkGroup: json['produkGroup'] as String? ?? 'SEMBAKO',
-        jenisProduk: json['jenisProduk'] as String? ?? 'BARANG DAGANG',
-        stockBase: (json['stockBase'] as num?)?.toInt() ?? 0,
-        units: (json['units'] as List<dynamic>)
-            .map((e) => ProductUnit.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+  static Map<String, int> _parseIntMap(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, int>{};
+    raw.forEach((k, v) {
+      final parsed = (v as num?)?.toInt();
+      if (parsed != null) out[k.toString()] = parsed;
+    });
+    return out;
+  }
+
+  factory Product.fromJson(Map<String, dynamic> json) {
+    final stockBase = (json['stockBase'] as num?)?.toInt() ?? 0;
+    final parsedByStore = _parseIntMap(json['stockByStore']);
+    return Product(
+      id: json['id'] as String,
+      namaProduk: json['namaProduk'] as String,
+      namaLain: json['namaLain'] as String? ?? '',
+      flagPenting: json['flagPenting'] as bool? ?? false,
+      rak: json['rak'] as String? ?? 'RAK-A1',
+      baki: json['baki'] as String? ?? 'BAKI-1',
+      cabangList: (json['cabangList'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const ['GSI PUSAT'],
+      supplier: json['supplier'] as String? ?? 'SUPPLIER UMUM',
+      gudangDo: json['gudangDo'] as String? ?? 'GSI PUSAT',
+      noDiscount: json['noDiscount'] as bool? ?? false,
+      lock: json['lock'] as bool? ?? false,
+      tampil: json['tampil'] as bool? ?? true,
+      jualKurangPokok: json['jualKurangPokok'] as bool? ?? false,
+      jasa: json['jasa'] as bool? ?? false,
+      coa: json['coa'] as String? ?? '1-1400 Persediaan Barang',
+      produkGroup: json['produkGroup'] as String? ?? 'SEMBAKO',
+      jenisProduk: json['jenisProduk'] as String? ?? 'BARANG DAGANG',
+      stockBase: stockBase,
+      stockByStore:
+          parsedByStore.isEmpty ? {'GSI PUSAT': stockBase} : parsedByStore,
+      reservedByStore: _parseIntMap(json['reservedByStore']),
+      inTransitByStore: _parseIntMap(json['inTransitByStore']),
+      units: (json['units'] as List<dynamic>)
+          .map((e) => ProductUnit.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
 }

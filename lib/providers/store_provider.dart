@@ -50,7 +50,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _deviceIdKey = 'gsi_device_id_v1';
   static const String _scheduledBackupsKey = 'gsi_scheduled_backups_v1';
   static const String _lastAutoBackupKey = 'gsi_last_auto_backup_v1';
-  static const int currentSchemaVersion = 7;
+  static const int currentSchemaVersion = 8;
   static const Duration sessionIdleTimeout = Duration(minutes: 30);
 
   bool _initialized = false;
@@ -76,14 +76,31 @@ class StoreProvider extends ChangeNotifier {
   }
 
   /// RBAC & Separation of Duties (SoD) granular guards
-  bool get canViewCostAndMargin => _currentUser != null && _currentUser!.isAdmin;
+  bool get canViewCostAndMargin =>
+      _currentUser != null && (_currentUser!.isAdmin || _currentUser!.isKepalaCabang);
   bool get canManageCloudSync => _currentUser != null && _currentUser!.isAdmin;
+  bool get canSwitchBranchFreely => _currentUser != null && _currentUser!.isAdmin;
   bool get canReceivingRestock =>
-      isAdmin || (_currentUser?.canReceivingRestock ?? false);
+      isAdmin || isKepalaCabang || (_currentUser?.canReceivingRestock ?? false);
   bool get canStockOpname =>
-      isAdmin || (_currentUser?.canStockOpname ?? false);
-  double get maxAllowedDiscountPercent =>
-      isAdmin ? 100.0 : (_currentUser?.maxDiscountPercent ?? 5.0);
+      isAdmin || isKepalaCabang || (_currentUser?.canStockOpname ?? false);
+  bool get canRequestVoid =>
+      isAdmin || isKepalaCabang || (_currentUser?.canRequestVoid ?? true);
+  double get maxAllowedDiscountPercent => isAdmin
+      ? 100.0
+      : (isKepalaCabang
+          ? (_currentUser?.maxDiscountPercent ?? 25.0)
+          : (_currentUser?.maxDiscountPercent ?? 5.0));
+  bool get requiresPasswordChange =>
+      _currentUser != null && _currentUser!.forcePasswordChange;
+
+  /// Cek apakah operator aktif berwenang mengelola cabang tertentu (Multi-Toko RBAC Guard).
+  bool canManageBranch(String branchCode) {
+    if (isAdmin) return true;
+    final user = _currentUser;
+    if (user == null) return false;
+    return user.effectiveBranch == branchCode;
+  }
 
   // Brute-force login protection
   static const int maxFailedAttempts = 5;
@@ -143,6 +160,7 @@ class StoreProvider extends ChangeNotifier {
   List<ShiftClosingRecord> _shiftClosings = [];
   List<ApprovalRequest> _approvalRequests = [];
   List<CourierSettlementRecord> _courierSettlements = [];
+  List<StockTransfer> _stockTransfers = [];
   List<SyncQueueItem> _syncQueue = [];
   List<ScheduledBackupSlot> _scheduledBackups = [];
   int _syncRevision = 1;
@@ -169,10 +187,31 @@ class StoreProvider extends ChangeNotifier {
   List<ShiftClosingRecord> get shiftClosings => List.unmodifiable(_shiftClosings);
   List<ApprovalRequest> get approvalRequests =>
       List.unmodifiable(_approvalRequests);
+  List<ApprovalRequest> get scopedApprovalRequests => isAdmin
+      ? List.unmodifiable(_approvalRequests)
+      : _approvalRequests
+          .where((r) => canManageBranch(r.cabang))
+          .toList();
   List<ApprovalRequest> get pendingApprovalRequests =>
-      _approvalRequests.where((r) => r.status == 'PENDING').toList();
+      scopedApprovalRequests.where((r) => r.status == 'PENDING').toList();
   List<CourierSettlementRecord> get courierSettlements =>
       List.unmodifiable(_courierSettlements);
+  List<CourierSettlementRecord> get scopedCourierSettlements => isAdmin
+      ? List.unmodifiable(_courierSettlements)
+      : _courierSettlements
+          .where((c) => canManageBranch(c.cabang))
+          .toList();
+  List<StockTransfer> get stockTransfers => List.unmodifiable(_stockTransfers);
+  List<StockTransfer> get scopedStockTransfers => isAdmin
+      ? List.unmodifiable(_stockTransfers)
+      : _stockTransfers
+          .where(
+            (t) => canManageBranch(t.fromBranch) || canManageBranch(t.toBranch),
+          )
+          .toList();
+  int get pendingStockTransfersCount => scopedStockTransfers
+      .where((t) => !t.isFinalized)
+      .length;
   List<CustomerOrder> get unsettledCodOrders => _orders
       .where(
         (o) =>
@@ -180,7 +219,8 @@ class StoreProvider extends ChangeNotifier {
             o.codCollected &&
             !o.codSettled &&
             !o.isCancelled &&
-            !o.isFieldReturned,
+            !o.isFieldReturned &&
+            (isAdmin || isKurir || canManageBranch(o.cabang)),
       )
       .toList();
   List<SyncQueueItem> get syncQueue => List.unmodifiable(_syncQueue);
@@ -208,6 +248,8 @@ class StoreProvider extends ChangeNotifier {
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
+  bool get isKepalaCabang => _currentUser?.isKepalaCabang ?? false;
+  bool get hasBranchManagerAccess => isAdmin || isKepalaCabang;
   bool get isKasir => _currentUser?.isKasir ?? false;
   bool get isKurir => _currentUser?.isKurir ?? false;
   bool get isResellerB2B => _currentUser?.isResellerRole ?? false;
@@ -670,20 +712,35 @@ class StoreProvider extends ChangeNotifier {
     if (_branches.isEmpty) {
       _branches = List.of(SeedData.branches());
     }
+    if (loadedSchema < 8) {
+      for (final seedBranch in SeedData.branches()) {
+        if (!_branches.any((b) => b.code == seedBranch.code)) {
+          _branches.add(seedBranch);
+        }
+      }
+    }
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
-    if (loadedSchema < 7) {
-      // Migrasi v7: pisahkan akun Reseller B2B dari Kasir Internal, dan tambahkan 1 akun Kasir & Kurir
+    if (loadedSchema < 8) {
+      // Migrasi v7/v8: pisahkan Reseller B2B dari Kasir, rapikan ADMIN TOKOARA -> ADMIN GSI, & tambah kacab/kasir/kurir
       _users = _users.map((u) {
-        if (u.id == 'usr-dummy-reseller' || (u.isKasir && u.resellerStatus == ResellerStatus.approved)) {
-          return u.copyWith(
+        var next = u;
+        if (next.username.toLowerCase() == 'admin' &&
+            next.fullName.toUpperCase().contains('TOKOARA')) {
+          next = next.copyWith(fullName: 'ADMIN GSI');
+        }
+        if (loadedSchema < 7 &&
+            (next.id == 'usr-dummy-reseller' ||
+                (next.isKasir && next.resellerStatus == ResellerStatus.approved))) {
+          next = next.copyWith(
             role: UserRole.reseller,
-            creditLimit: u.creditLimit > 0 ? u.creditLimit : 5000000,
-            contractDiscountPercent:
-                u.contractDiscountPercent > 0 ? u.contractDiscountPercent : 2,
+            creditLimit: next.creditLimit > 0 ? next.creditLimit : 5000000,
+            contractDiscountPercent: next.contractDiscountPercent > 0
+                ? next.contractDiscountPercent
+                : 2,
           );
         }
-        return u;
+        return next;
       }).toList();
       for (final seedUser in SeedData.users()) {
         final exists = _users.any(
@@ -773,6 +830,11 @@ class StoreProvider extends ChangeNotifier {
       CourierSettlementRecord.fromJson,
       const [],
     );
+    _stockTransfers = _safeParseList(
+      data['stockTransfers'],
+      StockTransfer.fromJson,
+      const [],
+    );
     _syncQueue = _safeParseList(
       data['syncQueue'],
       SyncQueueItem.fromJson,
@@ -808,6 +870,8 @@ class StoreProvider extends ChangeNotifier {
             _approvalRequests.take(200).map((e) => e.toJson()).toList(),
         'courierSettlements':
             _courierSettlements.take(200).map((e) => e.toJson()).toList(),
+        'stockTransfers':
+            _stockTransfers.take(200).map((e) => e.toJson()).toList(),
         'syncQueue': _syncQueue.take(100).map((e) => e.toJson()).toList(),
         'selectedBranchCode': _selectedBranchCode,
         'operatorName': _operatorName,
@@ -841,6 +905,7 @@ class StoreProvider extends ChangeNotifier {
     _shiftClosings = [];
     _approvalRequests = [];
     _courierSettlements = [];
+    _stockTransfers = [];
     _syncQueue = [];
     _syncRevision = 1;
     _loadedOrderId = null;
@@ -1102,6 +1167,13 @@ class StoreProvider extends ChangeNotifier {
         message: 'Ketik persis "KONFIRMASI RESET" untuk melanjutkan.',
       );
     }
+    if (pendingSyncCount > 0) {
+      return (
+        ok: false,
+        message:
+            'Reset diblokir: masih ada $pendingSyncCount transaksi lokal belum tersinkronisasi ke server. Jalankan Push Cloud Sync dulu agar data tidak hilang.',
+      );
+    }
 
     // Wajib buat backup terenkripsi otomatis sebelum reset
     await createScheduledAutoBackup(label: 'Pre-Maintenance Reset');
@@ -1339,10 +1411,12 @@ class StoreProvider extends ChangeNotifier {
       return (ok: true, message: _lastSyncMessage);
     }
 
-    // MERGE: gabungkan nota penjualan, order, & jurnal lokal yg belum ada di server (by id/idempotencyKey)
+    // MERGE: gabungkan nota penjualan, order, jurnal (append-only), & lindungi transfer finalized lokal
     final localSales = List<SaleTransaction>.from(_sales);
     final localOrders = List<CustomerOrder>.from(_orders);
     final localJournal = List<AuditJournalEntry>.from(_auditJournal);
+    final localFinalizedTransfers =
+        _stockTransfers.where((t) => t.isFinalized).toList();
     final localRev = _syncRevision;
 
     _applySnapshotMap(remote);
@@ -1362,10 +1436,20 @@ class StoreProvider extends ChangeNotifier {
         _orders.insert(0, lo);
       }
     }
+    // Append-only ledger: pertahankan seluruh entri jurnal lokal + server tanpa overwrite!
     final serverJrnIds = {for (final j in _auditJournal) j.id};
     for (final lj in localJournal) {
       if (!serverJrnIds.contains(lj.id)) {
         _auditJournal.insert(0, lj);
+      }
+    }
+    // Lindungi Stock Transfer yang sudah RECEIVED / CANCELLED agar tidak tertimpa status lama server
+    for (final lt in localFinalizedTransfers) {
+      final idx = _stockTransfers.indexWhere((t) => t.id == lt.id);
+      if (idx == -1) {
+        _stockTransfers.insert(0, lt);
+      } else if (!_stockTransfers[idx].isFinalized) {
+        _stockTransfers[idx] = lt;
       }
     }
     _syncRevision = (_syncRevision > localRev ? _syncRevision : localRev) + 1;
@@ -1383,11 +1467,453 @@ class StoreProvider extends ChangeNotifier {
     return (ok: true, message: _lastSyncMessage);
   }
 
-  // Session & Filter Controls
+  // Session & Multi-Toko Branch Controls (Terkunci RBAC untuk Kasir & Kepala Cabang)
   void setBranch(String code) {
+    if (!canSwitchBranchFreely) return;
+    if (!_branches.any((b) => b.code == code)) return;
     _selectedBranchCode = code;
     _persist();
     notifyListeners();
+  }
+
+  Future<({bool ok, String message})> addBranch({
+    required String code,
+    required String name,
+    String address = '-',
+    String phone = '-',
+  }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Hanya Admin pusat yang dapat menambah cabang baru.');
+    }
+    final cleanCode = code.trim().toUpperCase().replaceAll(' ', '-');
+    final cleanName = name.trim().toUpperCase();
+    if (cleanCode.isEmpty || cleanName.isEmpty) {
+      return (ok: false, message: 'Kode cabang dan nama cabang wajib diisi.');
+    }
+    if (_branches.any((b) => b.code.toUpperCase() == cleanCode)) {
+      return (ok: false, message: 'Kode cabang "$cleanCode" sudah ada.');
+    }
+    _branches.add(
+      Branch(
+        code: cleanCode,
+        name: cleanName,
+        address: address.trim().isEmpty ? '-' : address.trim(),
+        phone: phone.trim().isEmpty ? '-' : phone.trim(),
+      ),
+    );
+    _recordSecurityLog(
+      event: 'BRANCH_CREATED',
+      detail: 'Admin menambah cabang baru $cleanCode ($cleanName)',
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Cabang $cleanCode ($cleanName) berhasil ditambahkan.');
+  }
+
+  /// Penugasan sementara kasir/kurir ke cabang lain (tercatat di audit log, bukan dropdown bebas!).
+  Future<({bool ok, String message})> assignUserBranchTemporarily({
+    required String userId,
+    required String targetBranch,
+    required Duration duration,
+    String reason = '',
+  }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Hanya Admin yang dapat memberi penugasan cabang sementara.');
+    }
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx == -1) return (ok: false, message: 'Akun tidak ditemukan.');
+    if (!_branches.any((b) => b.code == targetBranch)) {
+      return (ok: false, message: 'Cabang tujuan "$targetBranch" tidak valid.');
+    }
+    final until = DateTime.now().add(duration);
+    final updated = _users[idx].copyWith(
+      tempAssignedBranch: targetBranch,
+      tempAssignmentUntil: until,
+    );
+    _users[idx] = updated;
+    if (_currentUser?.id == updated.id) {
+      _currentUser = updated;
+      _selectedBranchCode = updated.effectiveBranch;
+    }
+    _recordSecurityLog(
+      event: 'TEMP_BRANCH_ASSIGNED',
+      detail:
+          'Penugasan sementara @${updated.username} ke $targetBranch sampai ${AppFormatters.dateTimeShort(until)}'
+          '${reason.trim().isNotEmpty ? " ($reason)" : ""}',
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Penugasan sementara @${updated.username} ke $targetBranch tercatat.',
+    );
+  }
+
+  /// Wajib ganti password saat login pertama untuk akun dengan flag forcePasswordChange.
+  Future<({bool ok, String message})> completeForcedPasswordChange({
+    required String newPassword,
+  }) async {
+    final user = _currentUser;
+    if (user == null) {
+      return (ok: false, message: 'Sesi login tidak aktif.');
+    }
+    final cleanPass = newPassword.trim();
+    if (cleanPass.length < 4) {
+      return (ok: false, message: 'Password baru minimal 4 karakter.');
+    }
+    if (SecurityService.verifyPassword(
+      username: user.username,
+      inputPassword: cleanPass,
+      storedPassword: user.password,
+    )) {
+      return (
+        ok: false,
+        message: 'Password baru tidak boleh sama dengan password lama.',
+      );
+    }
+    final updated = user.copyWith(
+      password: SecurityService.hashPassword(user.username, cleanPass),
+      forcePasswordChange: false,
+    );
+    _replaceCurrentUser(updated);
+    _recordSecurityLog(
+      event: 'FORCE_PASSWORD_CHANGED',
+      actor: updated.username.toUpperCase(),
+      detail: 'Operator @${updated.username} menyelesaikan kewajiban ganti password',
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Password berhasil diperbarui! Selamat bekerja.');
+  }
+
+  /// Format nota terstruktur Multi-Toko: {STORE_CODE}-{TERMINAL_ID}-{YYYYMMDD}-{SEQ}
+  String _generateStructuredInvoice(String storeCode) {
+    final now = DateTime.now();
+    final cleanStore = storeCode.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    final rawTerm = _currentUser?.terminalId ?? 'POS-01';
+    final cleanTerm = rawTerm.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    final datePart =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final todayBranchCount = _sales
+            .where((s) => s.cabang == storeCode && _isSameDay(s.date, now))
+            .length +
+        1;
+    final seq = todayBranchCount.toString().padLeft(4, '0');
+    return '$cleanStore-$cleanTerm-$datePart-$seq';
+  }
+
+  /// Routing pesanan otomatis Multi-Toko:
+  /// Prioritas cabang preferensi/terikat -> cabang lain yang stoknya cukup -> Gudang Pusat (GSI PUSAT).
+  String routeOrderBranch(List<CartItem> items, {String? preferredBranch}) {
+    bool hasEnoughStockAt(String branchCode) {
+      for (final item in items) {
+        final pIdx = _products.indexWhere((p) => p.id == item.productId);
+        if (pIdx == -1) continue;
+        final needed = item.qty * item.isiPacking;
+        if (_products[pIdx].availableAt(branchCode) < needed) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    final pref = preferredBranch ?? _currentUser?.defaultBranch ?? 'GSI PUSAT';
+    if (_branches.any((b) => b.code == pref) && hasEnoughStockAt(pref)) {
+      return pref;
+    }
+    for (final b in _branches) {
+      if (b.code != pref && hasEnoughStockAt(b.code)) {
+        return b.code;
+      }
+    }
+    return 'GSI PUSAT';
+  }
+
+  // ==================== STOCK TRANSFER ANTAR CABANG ====================
+  // DRAFT -> APPROVED -> IN_TRANSIT -> RECEIVED_PARTIAL / RECEIVED_FULL / CANCELLED
+
+  Future<({bool ok, String message, StockTransfer? transfer})> createStockTransfer({
+    required String fromBranch,
+    required String toBranch,
+    required Product product,
+    required ProductUnit unit,
+    required int qty,
+    String note = '',
+  }) async {
+    if (!hasBranchManagerAccess) {
+      return (
+        ok: false,
+        message: 'Hanya Admin atau Kepala Cabang yang dapat membuat Transfer Stok.',
+        transfer: null,
+      );
+    }
+    if (fromBranch == toBranch) {
+      return (
+        ok: false,
+        message: 'Cabang asal dan cabang tujuan harus berbeda.',
+        transfer: null,
+      );
+    }
+    if (qty <= 0) {
+      return (ok: false, message: 'Jumlah transfer minimal 1.', transfer: null);
+    }
+    final pIdx = _products.indexWhere((p) => p.id == product.id);
+    if (pIdx == -1) {
+      return (ok: false, message: 'Produk tidak ditemukan.', transfer: null);
+    }
+    final neededBase = qty * unit.isiPacking;
+    final available = _products[pIdx].availableAt(fromBranch);
+    if (available < neededBase) {
+      return (
+        ok: false,
+        message:
+            'Stok tersedia di $fromBranch hanya $available base (butuh $neededBase).',
+        transfer: null,
+      );
+    }
+    final now = DateTime.now();
+    final trfNo = AppFormatters.generateInvoice('TRF');
+    final trf = StockTransfer(
+      id: 'trf-${now.microsecondsSinceEpoch}',
+      transferNo: trfNo,
+      fromBranch: fromBranch,
+      toBranch: toBranch,
+      status: 'DRAFT',
+      productId: product.id,
+      productName: product.namaProduk,
+      satuan: unit.satuan,
+      isiPacking: unit.isiPacking,
+      qtyRequested: qty,
+      createdBy: _currentUser != null
+          ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+          : _operatorName,
+      createdAt: now,
+      note: note.trim(),
+    );
+    _stockTransfers.insert(0, trf);
+    _recordSecurityLog(
+      event: 'TRANSFER_DRAFT',
+      detail: '$trfNo: $qty ${unit.satuan} ${product.namaProduk} ($fromBranch -> $toBranch)',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Draft Transfer $trfNo dibuat ($fromBranch → $toBranch).',
+      transfer: trf,
+    );
+  }
+
+  Future<({bool ok, String message})> approveStockTransfer(String transferId) async {
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final idx = _stockTransfers.indexWhere((t) => t.id == transferId);
+    if (idx == -1) return (ok: false, message: 'Transfer tidak ditemukan.');
+    final target = _stockTransfers[idx];
+    if (target.status != 'DRAFT') {
+      return (ok: false, message: 'Transfer ${target.transferNo} bukan berstatus DRAFT.');
+    }
+    if (!isAdmin && !canManageBranch(target.fromBranch)) {
+      return (
+        ok: false,
+        message: 'Hanya Admin atau Kepala Cabang asal (${target.fromBranch}) yang dapat menyetujui.',
+      );
+    }
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+    _stockTransfers[idx] = target.copyWith(
+      status: 'APPROVED',
+      approvedBy: actor,
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Transfer ${target.transferNo} disetujui (APPROVED).');
+  }
+
+  Future<({bool ok, String message})> dispatchStockTransfer(String transferId) async {
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final idx = _stockTransfers.indexWhere((t) => t.id == transferId);
+    if (idx == -1) return (ok: false, message: 'Transfer tidak ditemukan.');
+    final target = _stockTransfers[idx];
+    if (target.status != 'APPROVED') {
+      return (ok: false, message: 'Transfer harus berstatus APPROVED sebelum dikirim.');
+    }
+    final pIdx = _products.indexWhere((p) => p.id == target.productId);
+    if (pIdx == -1) return (ok: false, message: 'Produk tidak ditemukan.');
+    final baseQty = target.qtyRequested * target.isiPacking;
+    if (_products[pIdx].availableAt(target.fromBranch) < baseQty) {
+      return (
+        ok: false,
+        message: 'Stok di ${target.fromBranch} tidak mencukupi saat pengiriman.',
+      );
+    }
+
+    // Potong onHand cabang asal & masukkan ke inTransit cabang tujuan
+    final updatedProd = _products[pIdx]
+        .withStoreStockDelta(target.fromBranch, -baseQty)
+        .withStoreInTransitDelta(target.toBranch, baseQty);
+    _products[pIdx] = updatedProd;
+
+    final now = DateTime.now();
+    _movements.insert(
+      0,
+      StockMovement(
+        id: 'mov-trfout-${now.microsecondsSinceEpoch}',
+        date: now,
+        cabang: target.fromBranch,
+        productName: target.productName,
+        type: 'TRANSFER KELUAR',
+        deltaBase: -baseQty,
+        afterStock: updatedProd.onHandAt(target.fromBranch),
+        refNo: target.transferNo,
+      ),
+    );
+    _stockTransfers[idx] = target.copyWith(
+      status: 'IN_TRANSIT',
+      qtySent: target.qtyRequested,
+    );
+    _appendJournal(
+      type: 'STOCK_TRANSFER_OUT',
+      refNo: target.transferNo,
+      debitAccount: '1-1450 Persediaan Dalam Perjalanan (${target.toBranch})',
+      creditAccount: '1-1400 Persediaan (${target.fromBranch})',
+      amount: baseQty * updatedProd.baseCost,
+      note: 'Kirim ${target.qtyRequested} ${target.satuan} ${target.productName} (${target.fromBranch} -> ${target.toBranch})',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Transfer ${target.transferNo} dikirim (IN_TRANSIT ke ${target.toBranch}).',
+    );
+  }
+
+  Future<({bool ok, String message})> receiveStockTransfer({
+    required String transferId,
+    required int qtyReceived,
+    int qtyDamaged = 0,
+    String note = '',
+  }) async {
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final idx = _stockTransfers.indexWhere((t) => t.id == transferId);
+    if (idx == -1) return (ok: false, message: 'Transfer tidak ditemukan.');
+    final target = _stockTransfers[idx];
+    if (target.status != 'IN_TRANSIT') {
+      return (ok: false, message: 'Transfer ${target.transferNo} belum berstatus IN_TRANSIT.');
+    }
+    if (!isAdmin && !canManageBranch(target.toBranch)) {
+      return (
+        ok: false,
+        message: 'Hanya Admin atau Kepala Cabang tujuan (${target.toBranch}) yang berwenang menerima.',
+      );
+    }
+    if (qtyReceived < 0 || qtyDamaged < 0 || (qtyReceived + qtyDamaged) > target.qtySent) {
+      return (
+        ok: false,
+        message: 'Jumlah diterima + rusak tidak boleh melebihi jumlah kirim (${target.qtySent}).',
+      );
+    }
+
+    final pIdx = _products.indexWhere((p) => p.id == target.productId);
+    if (pIdx == -1) return (ok: false, message: 'Produk tidak ditemukan.');
+
+    final sentBase = target.qtySent * target.isiPacking;
+    final recBase = qtyReceived * target.isiPacking;
+    final dmgBase = qtyDamaged * target.isiPacking;
+    final nextProd = _products[pIdx]
+        .withStoreInTransitDelta(target.toBranch, -sentBase)
+        .withStoreStockDelta(target.toBranch, recBase);
+    _products[pIdx] = nextProd;
+
+    final now = DateTime.now();
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+    final isFull = qtyReceived == target.qtySent && qtyDamaged == 0;
+    final nextStatus = isFull ? 'RECEIVED_FULL' : 'RECEIVED_PARTIAL';
+
+    _movements.insert(
+      0,
+      StockMovement(
+        id: 'mov-trfin-${now.microsecondsSinceEpoch}',
+        date: now,
+        cabang: target.toBranch,
+        productName: target.productName,
+        type: 'TRANSFER MASUK',
+        deltaBase: recBase,
+        afterStock: nextProd.onHandAt(target.toBranch),
+        refNo: target.transferNo,
+      ),
+    );
+    _appendJournal(
+      type: 'STOCK_TRANSFER_IN',
+      refNo: target.transferNo,
+      debitAccount: '1-1400 Persediaan (${target.toBranch})',
+      creditAccount: '1-1450 Persediaan Dalam Perjalanan',
+      amount: recBase * nextProd.baseCost,
+      note: 'Terima $qtyReceived/${target.qtySent} ${target.satuan} ${target.productName} di ${target.toBranch}',
+    );
+    if (dmgBase > 0 || (sentBase - recBase - dmgBase) > 0) {
+      final lossBase = sentBase - recBase;
+      _appendJournal(
+        type: 'TRANSFER_DAMAGE_LOSS',
+        refNo: 'DMG-${target.transferNo}',
+        debitAccount: '5-1950 Beban Selisih / Rusak Transfer',
+        creditAccount: '1-1450 Persediaan Dalam Perjalanan',
+        amount: lossBase * nextProd.baseCost,
+        note: 'Selisih/rusak transfer ${target.transferNo}: rusak=$qtyDamaged, kurang=${target.qtySent - qtyReceived - qtyDamaged} ${target.satuan}',
+      );
+    }
+
+    _stockTransfers[idx] = target.copyWith(
+      status: nextStatus,
+      qtyReceived: qtyReceived,
+      qtyDamaged: qtyDamaged,
+      receivedBy: actor,
+      receivedAt: now,
+      note: note.trim().isNotEmpty ? note.trim() : target.note,
+    );
+    _recordSecurityLog(
+      event: 'TRANSFER_RECEIVED',
+      detail: '${target.transferNo} -> $nextStatus (terima=$qtyReceived, rusak=$qtyDamaged)',
+      severity: isFull ? 'INFO' : 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Transfer ${target.transferNo} diterima ($nextStatus: $qtyReceived baik, $qtyDamaged rusak).',
+    );
+  }
+
+  Future<({bool ok, String message})> cancelStockTransfer(
+    String transferId, {
+    String reason = '',
+  }) async {
+    if (!hasBranchManagerAccess) return (ok: false, message: 'Akses ditolak.');
+    final idx = _stockTransfers.indexWhere((t) => t.id == transferId);
+    if (idx == -1) return (ok: false, message: 'Transfer tidak ditemukan.');
+    final target = _stockTransfers[idx];
+    if (target.status != 'DRAFT' && target.status != 'APPROVED') {
+      return (
+        ok: false,
+        message: 'Hanya transfer DRAFT / APPROVED yang dapat dibatalkan.',
+      );
+    }
+    _stockTransfers[idx] = target.copyWith(
+      status: 'CANCELLED',
+      note: reason.trim().isNotEmpty ? reason.trim() : target.note,
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Transfer ${target.transferNo} dibatalkan.');
   }
 
   void setDashboardBranchFilter(String branch) {
@@ -1622,7 +2148,7 @@ class StoreProvider extends ChangeNotifier {
       final cost = lockedItems.fold<double>(0, (s, i) => s + i.totalCost);
       final change = paidAmount > total ? paidAmount - total : 0.0;
       final customer = activeCustomer;
-      final invoiceNo = AppFormatters.generateInvoice('PJ');
+      final invoiceNo = _generateStructuredInvoice(_selectedBranchCode);
       final linkedOrderId = _loadedOrderId;
 
       // Cegah double-deduction jika pesanan online sudah pernah memotong stok
@@ -1663,25 +2189,32 @@ class StoreProvider extends ChangeNotifier {
 
       _sales.insert(0, tx);
 
-      // Deduct stock atomically & record stock movement (only once!)
+      // Deduct stock atomically per branch & release reservation if linked order
       if (!skipStockDeduction) {
+        final orderBranch =
+            linkedOrderIdx != -1 ? _orders[linkedOrderIdx].cabang : tx.cabang;
         for (final item in tx.items) {
           final pIdx = _products.indexWhere((p) => p.id == item.productId);
           if (pIdx != -1) {
-            final delta = -(item.qty * item.isiPacking);
-            final updatedStock =
-                (_products[pIdx].stockBase + delta).clamp(0, 999999);
-            _products[pIdx] = _products[pIdx].copyWith(stockBase: updatedStock);
+            final baseQty = item.qty * item.isiPacking;
+            var nextProd = _products[pIdx].withStoreStockDelta(
+              orderBranch,
+              -baseQty,
+            );
+            if (linkedOrderIdx != -1) {
+              nextProd = nextProd.withStoreReservedDelta(orderBranch, -baseQty);
+            }
+            _products[pIdx] = nextProd;
             _movements.insert(
               0,
               StockMovement(
                 id: 'mov-${DateTime.now().microsecondsSinceEpoch}',
                 date: tx.date,
-                cabang: tx.cabang,
+                cabang: orderBranch,
                 productName: item.namaProduk,
                 type: 'PENJUALAN',
-                deltaBase: delta,
-                afterStock: updatedStock,
+                deltaBase: -baseQty,
+                afterStock: nextProd.onHandAt(orderBranch),
                 refNo: tx.invoiceNo,
               ),
             );
@@ -1741,11 +2274,16 @@ class StoreProvider extends ChangeNotifier {
         summary: 'Nota $invoiceNo (${AppFormatters.rupiah(total)})',
       );
 
-      // Tambah total belanja ke akun member/pembeli yang terhubung untuk kenaikan tingkatan otomatis
-      _addUserSpending(
-        customerId: customer.id,
-        amount: total,
-      );
+      // Hardening Anti-Fraud: naik tier Member HANYA dari nominal yang benar-benar dibayar (bukan kasbon belum lunas!)
+      if (paymentMethod != 'PIUTANG') {
+        final effectivePaid = paidAmount >= total ? total : paidAmount;
+        if (effectivePaid > 0) {
+          _addUserSpending(
+            customerId: customer.id,
+            amount: effectivePaid,
+          );
+        }
+      }
 
       _cart.clear();
       _loadedOrderId = null;
@@ -1765,8 +2303,8 @@ class StoreProvider extends ChangeNotifier {
     required String saleId,
     required String reason,
   }) async {
-    if (!isAdmin) {
-      return (ok: false, message: 'Akses ditolak: hanya Admin yang berwenang melakukan Void Nota.');
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin atau Kepala Cabang yang berwenang melakukan Void Nota.');
     }
     final cleanReason = reason.trim();
     if (cleanReason.isEmpty) {
@@ -1777,6 +2315,12 @@ class StoreProvider extends ChangeNotifier {
       return (ok: false, message: 'Nota penjualan tidak ditemukan.');
     }
     final target = _sales[idx];
+    if (!canManageBranch(target.cabang)) {
+      return (
+        ok: false,
+        message: 'Akses ditolak: Anda hanya dapat membatalkan nota cabang $_selectedBranchCode.',
+      );
+    }
     if (target.isVoided) {
       return (ok: false, message: 'Nota ${target.invoiceNo} sudah berstatus VOID.');
     }
@@ -1794,13 +2338,14 @@ class StoreProvider extends ChangeNotifier {
       voidedAt: now,
     );
 
-    // 2. Restore stock & record stock movement reversal
+    // 2. Restore stock per branch & record stock movement reversal
     for (final item in target.items) {
       final pIdx = _products.indexWhere((p) => p.id == item.productId);
       if (pIdx != -1) {
         final delta = item.qty * item.isiPacking;
-        final updatedStock = _products[pIdx].stockBase + delta;
-        _products[pIdx] = _products[pIdx].copyWith(stockBase: updatedStock);
+        final nextProd =
+            _products[pIdx].withStoreStockDelta(target.cabang, delta);
+        _products[pIdx] = nextProd;
         _movements.insert(
           0,
           StockMovement(
@@ -1810,7 +2355,7 @@ class StoreProvider extends ChangeNotifier {
             productName: item.namaProduk,
             type: 'VOID PENJUALAN',
             deltaBase: delta,
-            afterStock: updatedStock,
+            afterStock: nextProd.onHandAt(target.cabang),
             refNo: 'VOID-${target.invoiceNo}',
           ),
         );
@@ -2022,8 +2567,9 @@ class StoreProvider extends ChangeNotifier {
     final pIdx = _products.indexWhere((p) => p.id == product.id);
     if (pIdx != -1) {
       final delta = qty * unit.isiPacking;
-      final newStock = _products[pIdx].stockBase + delta;
-      _products[pIdx] = _products[pIdx].copyWith(stockBase: newStock);
+      final nextProd =
+          _products[pIdx].withStoreStockDelta(_selectedBranchCode, delta);
+      _products[pIdx] = nextProd;
       _movements.insert(
         0,
         StockMovement(
@@ -2033,7 +2579,7 @@ class StoreProvider extends ChangeNotifier {
           productName: product.namaProduk,
           type: 'PEMBELIAN',
           deltaBase: delta,
-          afterStock: newStock,
+          afterStock: nextProd.onHandAt(_selectedBranchCode),
           refNo: invoiceNo,
         ),
       );
@@ -2104,8 +2650,9 @@ class StoreProvider extends ChangeNotifier {
       final delta = type == 'PENJUALAN'
           ? (qty * unit.isiPacking)
           : -(qty * unit.isiPacking);
-      final newStock = (_products[pIdx].stockBase + delta).clamp(0, 999999);
-      _products[pIdx] = _products[pIdx].copyWith(stockBase: newStock);
+      final nextProd =
+          _products[pIdx].withStoreStockDelta(_selectedBranchCode, delta);
+      _products[pIdx] = nextProd;
       _movements.insert(
         0,
         StockMovement(
@@ -2115,7 +2662,7 @@ class StoreProvider extends ChangeNotifier {
           productName: product.namaProduk,
           type: 'RETUR $type',
           deltaBase: delta,
-          afterStock: newStock,
+          afterStock: nextProd.onHandAt(_selectedBranchCode),
           refNo: inv,
         ),
       );
@@ -2156,8 +2703,13 @@ class StoreProvider extends ChangeNotifier {
 
     final pIdx = _products.indexWhere((p) => p.id == product.id);
     if (pIdx != -1) {
-      final delta = actualStockBase - product.stockBase;
-      _products[pIdx] = _products[pIdx].copyWith(stockBase: actualStockBase);
+      final sysAtStore = _products[pIdx].onHandAt(_selectedBranchCode);
+      final delta = actualStockBase - sysAtStore;
+      final nextProd = _products[pIdx].withStoreStockAbsolute(
+        _selectedBranchCode,
+        actualStockBase,
+      );
+      _products[pIdx] = nextProd;
       _movements.insert(
         0,
         StockMovement(
@@ -2167,7 +2719,7 @@ class StoreProvider extends ChangeNotifier {
           productName: product.namaProduk,
           type: 'OPNAME',
           deltaBase: delta,
-          afterStock: actualStockBase,
+          afterStock: nextProd.onHandAt(_selectedBranchCode),
           refNo: 'SO-${now.month}${now.day}',
         ),
       );
@@ -2218,6 +2770,8 @@ class StoreProvider extends ChangeNotifier {
       amount: amount,
       note: 'Pelunasan piutang ${customer.nama} ($method)',
     );
+    // Pelunasan kasbon yang valid barulah dihitung ke akumulasi naik tingkat Member!
+    _addUserSpending(customerId: customer.id, amount: amount);
     await _persist();
     notifyListeners();
   }
@@ -2512,10 +3066,14 @@ class StoreProvider extends ChangeNotifier {
     _currentUser = logged;
     _lastActivityAt = DateTime.now();
     _operatorName = logged.username.toUpperCase();
-    if (branchCode != null && branchCode.isNotEmpty) {
+    // Multi-Toko RBAC Guard: hanya Admin yg bebas pilih cabang saat login; Kasir & Kepala Cabang terkunci ke effectiveBranch!
+    if (logged.isAdmin && branchCode != null && branchCode.isNotEmpty) {
       _selectedBranchCode = branchCode;
+      _dashboardBranchFilter = 'SEMUA CABANG';
     } else {
-      _selectedBranchCode = logged.defaultBranch;
+      _selectedBranchCode = logged.effectiveBranch;
+      _dashboardBranchFilter =
+          logged.isKepalaCabang ? logged.effectiveBranch : 'SEMUA CABANG';
     }
 
     _recordSecurityLog(
@@ -2647,12 +3205,27 @@ class StoreProvider extends ChangeNotifier {
             : 'Estimasi tiba 1-2 hari';
     final cleanNote = note?.trim() ?? '';
     final isCod = paymentMethod == 'COD';
+    // Routing pesanan otomatis ke cabang dengan stok cukup (Reseller B2B diprioritaskan 1 sumber kirim)
+    final routedBranch = routeOrderBranch(
+      orderItems,
+      preferredBranch: _currentUser?.defaultBranch,
+    );
+
+    // Reservasi stok per cabang untuk mencegah overselling pesanan online vs POS fisik
+    for (final item in orderItems) {
+      final pIdx = _products.indexWhere((p) => p.id == item.productId);
+      if (pIdx != -1) {
+        final baseQty = item.qty * item.isiPacking;
+        _products[pIdx] =
+            _products[pIdx].withStoreReservedDelta(routedBranch, baseQty);
+      }
+    }
 
     final order = CustomerOrder(
       id: 'ord-${now.millisecondsSinceEpoch}',
       orderNo: AppFormatters.generateInvoice('ORD'),
       date: now,
-      cabang: _selectedBranchCode,
+      cabang: routedBranch,
       customerId: orderCustomerId,
       customerName:
           '${_currentUser?.storeName.isNotEmpty == true ? _currentUser!.storeName : (_currentUser?.fullName ?? customer.nama)} ($activePriceLabel)',
@@ -2700,18 +3273,22 @@ class StoreProvider extends ChangeNotifier {
       );
     }
 
-    _addUserSpending(
-      userId: _currentUser?.id,
-      customerId: customer.id,
-      amount: orderTotal,
-    );
+    // Hardening Anti-Fraud: naik tier Member HANYA jika sudah dibayar lunas (TUNAI/TRANSFER),
+    // BUKAN saat masih COD belum dibayar atau TEMPO_B2B belum lunas!
+    if (paymentMethod == 'TUNAI' || paymentMethod == 'TRANSFER') {
+      _addUserSpending(
+        userId: _currentUser?.id,
+        customerId: customer.id,
+        amount: orderTotal,
+      );
+    }
     _cart.clear();
     await _persist();
     notifyListeners();
     return order;
   }
 
-  /// Alur Request Approval Berjenjang dari Kasir ke Admin (Void Nota / Diskon di atas batas Kasir).
+  /// Alur Request Approval Berjenjang dari Kasir ke Admin/Kepala Cabang (Void Nota & Diskon > Batas Kasir).
   Future<({bool ok, String message, ApprovalRequest? request})> requestApproval({
     required String type, // VOID_SALE, DISCOUNT_OVERRIDE
     required String targetId,
@@ -2719,6 +3296,13 @@ class StoreProvider extends ChangeNotifier {
     required double requestedValue,
     required String reason,
   }) async {
+    if (type == 'VOID_SALE' && !canRequestVoid) {
+      return (
+        ok: false,
+        message: 'Akses ditolak: akun Anda tidak memiliki izin mengajukan Void Nota.',
+        request: null,
+      );
+    }
     final cleanReason = reason.trim();
     if (cleanReason.isEmpty) {
       return (
@@ -2732,6 +3316,7 @@ class StoreProvider extends ChangeNotifier {
     final req = ApprovalRequest(
       id: 'apr-${now.microsecondsSinceEpoch}',
       requestNo: reqNo,
+      cabang: _selectedBranchCode,
       type: type,
       status: 'PENDING',
       requestedBy: _currentUser != null
@@ -2746,14 +3331,14 @@ class StoreProvider extends ChangeNotifier {
     _approvalRequests.insert(0, req);
     _recordSecurityLog(
       event: 'APPROVAL_REQUEST',
-      detail: 'Pengajuan $type ($targetRefNo) oleh ${req.requestedBy}: ${req.reason}',
+      detail: 'Pengajuan $type ($targetRefNo • $_selectedBranchCode) oleh ${req.requestedBy}: ${req.reason}',
       severity: 'WARN',
     );
     await _persist();
     notifyListeners();
     return (
       ok: true,
-      message: 'Pengajuan $reqNo berhasil dikirim ke Admin untuk persetujuan.',
+      message: 'Pengajuan $reqNo berhasil dikirim ke Admin/Kepala Cabang untuk persetujuan.',
       request: req,
     );
   }
@@ -2763,14 +3348,20 @@ class StoreProvider extends ChangeNotifier {
     required bool approve,
     String reviewNote = '',
   }) async {
-    if (!isAdmin) {
-      return (ok: false, message: 'Akses ditolak: hanya Admin yang berwenang menyetujui request.');
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin atau Kepala Cabang yang berwenang menyetujui request.');
     }
     final idx = _approvalRequests.indexWhere((r) => r.id == requestId);
     if (idx == -1) {
       return (ok: false, message: 'Request approval tidak ditemukan.');
     }
     final target = _approvalRequests[idx];
+    if (!canManageBranch(target.cabang)) {
+      return (
+        ok: false,
+        message: 'Akses ditolak: Anda hanya berwenang menyetujui request cabang $_selectedBranchCode.',
+      );
+    }
     if (target.status != 'PENDING') {
       return (ok: false, message: 'Request ${target.requestNo} sudah diproses sebelumnya.');
     }
@@ -2863,6 +3454,14 @@ class StoreProvider extends ChangeNotifier {
       estimatedDelivery: 'Diterima oleh $cleanRecipient',
       trackingHistory: [podEvent, ...target.trackingHistory],
     );
+    // Jika pesanan COD telah dibayar tunai ke kurir, baru hitung ke akumulasi naik tingkat Member!
+    if (target.isCod && codCollected && !target.codCollected) {
+      _addUserSpending(
+        userId: target.customerId,
+        customerId: target.customerId,
+        amount: target.total,
+      );
+    }
     _recordSecurityLog(
       event: 'COURIER_POD',
       detail: 'POD ${target.orderNo} diterima $cleanRecipient ($photoRef)${target.isCod ? " [COD ${AppFormatters.rupiah(target.codAmount)}]" : ""}',
@@ -2936,28 +3535,31 @@ class StoreProvider extends ChangeNotifier {
         ? '${_currentUser!.fullName} (@${_currentUser!.username})'
         : _operatorName;
 
-    // Jika stok pernah terpotong, kembalikan stok ke gudang
-    if (target.stockDeducted) {
-      for (final item in target.items) {
-        final pIdx = _products.indexWhere((p) => p.id == item.productId);
-        if (pIdx != -1) {
-          final delta = item.qty * item.isiPacking;
-          final newStock = _products[pIdx].stockBase + delta;
-          _products[pIdx] = _products[pIdx].copyWith(stockBase: newStock);
-          _movements.insert(
-            0,
-            StockMovement(
-              id: 'mov-retlap-${DateTime.now().microsecondsSinceEpoch}',
-              date: now,
-              cabang: target.cabang,
-              productName: item.namaProduk,
-              type: 'RETUR LAPANGAN',
-              deltaBase: delta,
-              afterStock: newStock,
-              refNo: target.orderNo,
-            ),
-          );
-        }
+    // Jika stok pernah terpotong, kembalikan stok ke cabang; jika masih reserved, lepaskan reservasi
+    for (final item in target.items) {
+      final pIdx = _products.indexWhere((p) => p.id == item.productId);
+      if (pIdx == -1) continue;
+      final delta = item.qty * item.isiPacking;
+      if (target.stockDeducted) {
+        final nextProd =
+            _products[pIdx].withStoreStockDelta(target.cabang, delta);
+        _products[pIdx] = nextProd;
+        _movements.insert(
+          0,
+          StockMovement(
+            id: 'mov-retlap-${DateTime.now().microsecondsSinceEpoch}',
+            date: now,
+            cabang: target.cabang,
+            productName: item.namaProduk,
+            type: 'RETUR LAPANGAN',
+            deltaBase: delta,
+            afterStock: nextProd.onHandAt(target.cabang),
+            refNo: target.orderNo,
+          ),
+        );
+      } else {
+        _products[pIdx] =
+            _products[pIdx].withStoreReservedDelta(target.cabang, -delta);
       }
     }
 
@@ -3012,10 +3614,10 @@ class StoreProvider extends ChangeNotifier {
     String? courierName,
     String note = '',
   }) async {
-    if (!isAdmin && !isKurir) {
+    if (!hasBranchManagerAccess && !isKurir) {
       return (
         ok: false,
-        message: 'Akses ditolak: hanya Kurir atau Admin yang dapat menyetor COD.',
+        message: 'Akses ditolak: hanya Kurir, Kepala Cabang, atau Admin yang dapat menyetor COD.',
         record: null,
       );
     }
@@ -3039,12 +3641,15 @@ class StoreProvider extends ChangeNotifier {
     final rec = CourierSettlementRecord(
       id: 'cod-${now.millisecondsSinceEpoch}',
       settlementNo: setNo,
+      cabang: _selectedBranchCode,
       settledAt: now,
       courierName: cName,
       orderNos: orderNos,
       expectedCod: expected,
       depositedCod: depositedCod,
-      receivedBy: isAdmin ? (_currentUser?.fullName ?? 'ADMIN GSI') : 'ADMIN / KAS PUSAT',
+      receivedBy: hasBranchManagerAccess
+          ? (_currentUser?.fullName ?? 'ADMIN GSI')
+          : 'ADMIN / KAS PUSAT',
       note: note.trim(),
     );
 
@@ -3560,14 +4165,25 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> addUser(AppUser user) async {
+    if (!hasBranchManagerAccess) return;
+    // Kepala Cabang hanya boleh membuat akun non-Admin di cabangnya sendiri
+    final enforcedRole =
+        isKepalaCabang && (user.isAdmin || user.isKepalaCabang)
+            ? UserRole.kasir
+            : user.role;
+    final enforcedBranch =
+        isKepalaCabang ? _selectedBranchCode : user.defaultBranch;
     final securedUser = user.copyWith(
       username: user.username.trim().toLowerCase(),
       password: SecurityService.hashPassword(user.username, user.password),
+      role: enforcedRole,
+      defaultBranch: enforcedBranch,
     );
     _users.add(securedUser);
     _recordSecurityLog(
-      event: 'USER_ADD',
-      detail: 'Menambah akun ${securedUser.username} (${securedUser.roleDisplay})',
+      event: 'USER_CREATED',
+      detail:
+          'Membuat akun @${securedUser.username} (${securedUser.roleDisplay}) • store_id=${securedUser.defaultBranch} • terminal=${securedUser.terminalId}',
     );
     await _persist();
     notifyListeners();
@@ -3589,6 +4205,7 @@ class StoreProvider extends ChangeNotifier {
       case AccountTierPreset.resellerB2B:
       case AccountTierPreset.kasir:
       case AccountTierPreset.kurir:
+      case AccountTierPreset.kepalaCabang:
       case AccountTierPreset.admin:
         return null;
     }
@@ -3601,6 +4218,9 @@ class StoreProvider extends ChangeNotifier {
     String phone = '',
     String address = '',
     required AccountTierPreset tier,
+    String? defaultBranch,
+    String? terminalId,
+    bool? forcePasswordChange,
     String storeName = '',
     String storeAddress = '',
     String storeGmapsUrl = '',
@@ -3610,19 +4230,36 @@ class StoreProvider extends ChangeNotifier {
     double? totalSpent,
     bool? canReceivingRestock,
     bool? canStockOpname,
+    bool? canRequestVoid,
     double? maxDiscountPercent,
     double? creditLimit,
     double? contractDiscountPercent,
   }) async {
-    if (!isAdmin) {
-      return (ok: false, message: 'Akses ditolak: hanya Admin yang dapat mengubah data akun.');
+    if (!hasBranchManagerAccess) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin atau Kepala Cabang yang dapat mengubah data akun.');
     }
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) {
       return (ok: false, message: 'Akun tidak ditemukan.');
     }
     final target = _users[idx];
-    if (_currentUser?.id == target.id && tier != AccountTierPreset.admin) {
+    if (isKepalaCabang) {
+      if (target.isAdmin || tier == AccountTierPreset.admin || tier == AccountTierPreset.kepalaCabang) {
+        return (
+          ok: false,
+          message: 'Kepala Cabang tidak dapat mengubah atau menaikkan akun menjadi Admin/Kepala Cabang.',
+        );
+      }
+      if (!canManageBranch(target.defaultBranch)) {
+        return (
+          ok: false,
+          message: 'Kepala Cabang hanya dapat mengelola akun di cabang $_selectedBranchCode.',
+        );
+      }
+    }
+    if (_currentUser?.id == target.id &&
+        isAdmin &&
+        tier != AccountTierPreset.admin) {
       return (
         ok: false,
         message: 'Tidak dapat menurunkan role akun Admin yang sedang dipakai login.',
@@ -3783,12 +4420,23 @@ class StoreProvider extends ChangeNotifier {
             fullName: cleanName.toUpperCase(),
             password: resolvedPassword,
             role: UserRole.kasir,
+            defaultBranch: isKepalaCabang
+                ? _selectedBranchCode
+                : (defaultBranch ?? target.defaultBranch),
+            terminalId: (terminalId != null && terminalId.trim().isNotEmpty)
+                ? terminalId.trim().toUpperCase()
+                : target.terminalId,
+            forcePasswordChange:
+                forcePasswordChange ?? target.forcePasswordChange,
             email: cleanEmail,
             phone: cleanPhone,
             address: cleanAddr,
-            storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
+            storeName: cleanStore.isNotEmpty
+                ? cleanStore.toUpperCase()
+                : (defaultBranch ?? target.defaultBranch),
             canReceivingRestock: canReceivingRestock ?? target.canReceivingRestock,
             canStockOpname: canStockOpname ?? target.canStockOpname,
+            canRequestVoid: canRequestVoid ?? target.canRequestVoid,
             maxDiscountPercent:
                 (maxDiscountPercent ?? target.maxDiscountPercent).clamp(0, 100),
           );
@@ -3797,22 +4445,53 @@ class StoreProvider extends ChangeNotifier {
             fullName: cleanName.toUpperCase(),
             password: resolvedPassword,
             role: UserRole.kurir,
+            defaultBranch: isKepalaCabang
+                ? _selectedBranchCode
+                : (defaultBranch ?? target.defaultBranch),
+            forcePasswordChange:
+                forcePasswordChange ?? target.forcePasswordChange,
             email: cleanEmail,
             phone: cleanPhone,
             address: cleanAddr,
             storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'ARMADA GSI',
+          );
+        case AccountTierPreset.kepalaCabang:
+          final resolvedBranch = defaultBranch ?? target.defaultBranch;
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.kepalaCabang,
+            defaultBranch: resolvedBranch,
+            terminalId: (terminalId != null && terminalId.trim().isNotEmpty)
+                ? terminalId.trim().toUpperCase()
+                : 'KCB-01',
+            forcePasswordChange:
+                forcePasswordChange ?? target.forcePasswordChange,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : resolvedBranch,
+            canReceivingRestock: true,
+            canStockOpname: true,
+            canRequestVoid: true,
+            maxDiscountPercent:
+                (maxDiscountPercent ?? 25).clamp(0, 100),
           );
         case AccountTierPreset.admin:
           updated = target.copyWith(
             fullName: cleanName.toUpperCase(),
             password: resolvedPassword,
             role: UserRole.admin,
+            defaultBranch: defaultBranch ?? target.defaultBranch,
+            forcePasswordChange:
+                forcePasswordChange ?? target.forcePasswordChange,
             email: cleanEmail,
             phone: cleanPhone,
             address: cleanAddr,
             storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
             canReceivingRestock: true,
             canStockOpname: true,
+            canRequestVoid: true,
             maxDiscountPercent: 100,
           );
         case AccountTierPreset.memberBiasa:

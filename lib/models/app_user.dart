@@ -2,6 +2,7 @@ import 'product.dart';
 
 enum UserRole {
   admin('ADMIN'),
+  kepalaCabang('KEPALA CABANG'),
   kasir('KASIR'),
   kurir('KURIR'),
   reseller('RESELLER'),
@@ -80,6 +81,7 @@ enum AccountTierPreset {
   resellerB2B('Reseller B2B (Plafon & Kontrak)'),
   kasir('Kasir Toko (Internal)'),
   kurir('Kurir Pengiriman & COD'),
+  kepalaCabang('Kepala Cabang (1 Cabang)'),
   admin('Admin (Developer)');
 
   final String label;
@@ -137,7 +139,13 @@ class AppUser {
   // Granular Kasir Shift Permissions (Separation of Duties / SoD)
   final bool canReceivingRestock;
   final bool canStockOpname;
+  final bool canRequestVoid;
   final double maxDiscountPercent;
+  // Multi-Toko Binding, Terminal & Security Hardening
+  final String terminalId;
+  final bool forcePasswordChange;
+  final String? tempAssignedBranch;
+  final DateTime? tempAssignmentUntil;
   // Reseller B2B Credit Limit & Contract Pricing
   final double creditLimit;
   final double usedCredit;
@@ -176,18 +184,32 @@ class AppUser {
     this.generatedKasirPassword = '',
     this.canReceivingRestock = false,
     this.canStockOpname = false,
+    this.canRequestVoid = true,
     this.maxDiscountPercent = 5,
+    this.terminalId = 'POS-01',
+    this.forcePasswordChange = false,
+    this.tempAssignedBranch,
+    this.tempAssignmentUntil,
     this.creditLimit = 0,
     this.usedCredit = 0,
     this.contractDiscountPercent = 0,
   });
 
   bool get isAdmin => role == UserRole.admin;
+  bool get isKepalaCabang => role == UserRole.kepalaCabang;
+  bool get hasBranchManagerAccess => isAdmin || isKepalaCabang;
   bool get isKasir => role == UserRole.kasir;
   bool get isKurir => role == UserRole.kurir;
   bool get isResellerRole => role == UserRole.reseller;
   bool get isPelanggan => role == UserRole.pelanggan;
   bool get usesCustomerPortal => isPelanggan || isResellerRole;
+  bool get isTempAssigned =>
+      tempAssignedBranch != null &&
+      tempAssignedBranch!.isNotEmpty &&
+      tempAssignmentUntil != null &&
+      DateTime.now().isBefore(tempAssignmentUntil!);
+  String get effectiveBranch =>
+      isTempAssigned ? tempAssignedBranch! : defaultBranch;
   bool get isActiveReseller =>
       isResellerRole ||
       resellerStatus == ResellerStatus.approved ||
@@ -198,6 +220,7 @@ class AppUser {
 
   AccountTierPreset get tierPreset {
     if (isAdmin) return AccountTierPreset.admin;
+    if (isKepalaCabang) return AccountTierPreset.kepalaCabang;
     if (isKurir) return AccountTierPreset.kurir;
     if (isKasir) return AccountTierPreset.kasir;
     if (isResellerRole || isActiveReseller) return AccountTierPreset.resellerB2B;
@@ -220,8 +243,13 @@ class AppUser {
 
   String get roleDisplay {
     if (isAdmin) return 'ADMIN (DEVELOPER)';
+    if (isKepalaCabang) return 'KEPALA CABANG ($effectiveBranch)';
     if (isKurir) return 'KURIR PENGIRIMAN & COD';
-    if (isKasir) return 'KASIR TOKO (INTERNAL)';
+    if (isKasir) {
+      return isTempAssigned
+          ? 'KASIR TOKO (TUGAS SEMENTARA: $effectiveBranch)'
+          : 'KASIR TOKO (INTERNAL)';
+    }
     if (isResellerRole || isActiveReseller) return 'RESELLER B2B';
     if (isMember) return 'MEMBER ${memberTier.label}';
     if (memberStatus == MemberStatus.pending) return 'MENUNGGU MEMBER';
@@ -261,7 +289,13 @@ class AppUser {
     String? generatedKasirPassword,
     bool? canReceivingRestock,
     bool? canStockOpname,
+    bool? canRequestVoid,
     double? maxDiscountPercent,
+    String? terminalId,
+    bool? forcePasswordChange,
+    String? tempAssignedBranch,
+    DateTime? tempAssignmentUntil,
+    bool clearTempAssignment = false,
     double? creditLimit,
     double? usedCredit,
     double? contractDiscountPercent,
@@ -302,7 +336,16 @@ class AppUser {
           generatedKasirPassword ?? this.generatedKasirPassword,
       canReceivingRestock: canReceivingRestock ?? this.canReceivingRestock,
       canStockOpname: canStockOpname ?? this.canStockOpname,
+      canRequestVoid: canRequestVoid ?? this.canRequestVoid,
       maxDiscountPercent: maxDiscountPercent ?? this.maxDiscountPercent,
+      terminalId: terminalId ?? this.terminalId,
+      forcePasswordChange: forcePasswordChange ?? this.forcePasswordChange,
+      tempAssignedBranch: clearTempAssignment
+          ? null
+          : (tempAssignedBranch ?? this.tempAssignedBranch),
+      tempAssignmentUntil: clearTempAssignment
+          ? null
+          : (tempAssignmentUntil ?? this.tempAssignmentUntil),
       creditLimit: creditLimit ?? this.creditLimit,
       usedCredit: usedCredit ?? this.usedCredit,
       contractDiscountPercent:
@@ -343,7 +386,12 @@ class AppUser {
         'generatedKasirPassword': generatedKasirPassword,
         'canReceivingRestock': canReceivingRestock,
         'canStockOpname': canStockOpname,
+        'canRequestVoid': canRequestVoid,
         'maxDiscountPercent': maxDiscountPercent,
+        'terminalId': terminalId,
+        'forcePasswordChange': forcePasswordChange,
+        'tempAssignedBranch': tempAssignedBranch,
+        'tempAssignmentUntil': tempAssignmentUntil?.toIso8601String(),
         'creditLimit': creditLimit,
         'usedCredit': usedCredit,
         'contractDiscountPercent': contractDiscountPercent,
@@ -404,12 +452,21 @@ class AppUser {
           : null,
       generatedKasirUsername: json['generatedKasirUsername'] as String? ?? '',
       generatedKasirPassword: json['generatedKasirPassword'] as String? ?? '',
-      canReceivingRestock:
-          json['canReceivingRestock'] as bool? ?? (role == UserRole.admin),
-      canStockOpname:
-          json['canStockOpname'] as bool? ?? (role == UserRole.admin),
+      canReceivingRestock: json['canReceivingRestock'] as bool? ??
+          (role == UserRole.admin || role == UserRole.kepalaCabang),
+      canStockOpname: json['canStockOpname'] as bool? ??
+          (role == UserRole.admin || role == UserRole.kepalaCabang),
+      canRequestVoid: json['canRequestVoid'] as bool? ?? true,
       maxDiscountPercent: (json['maxDiscountPercent'] as num?)?.toDouble() ??
-          (role == UserRole.admin ? 100 : 5),
+          (role == UserRole.admin
+              ? 100
+              : (role == UserRole.kepalaCabang ? 25 : 5)),
+      terminalId: json['terminalId'] as String? ?? 'POS-01',
+      forcePasswordChange: json['forcePasswordChange'] as bool? ?? false,
+      tempAssignedBranch: json['tempAssignedBranch'] as String?,
+      tempAssignmentUntil: json['tempAssignmentUntil'] != null
+          ? DateTime.tryParse(json['tempAssignmentUntil'] as String)
+          : null,
       creditLimit: (json['creditLimit'] as num?)?.toDouble() ??
           (role == UserRole.reseller ? 5000000 : 0),
       usedCredit: (json['usedCredit'] as num?)?.toDouble() ?? 0,

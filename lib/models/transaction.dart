@@ -958,10 +958,11 @@ class ScheduledBackupSlot {
       );
 }
 
-/// Alur Request Approval Berjenjang dari Kasir ke Admin (Void Nota & Diskon > Batas Kasir).
+/// Alur Request Approval Berjenjang dari Kasir ke Admin/Kepala Cabang (Void Nota & Diskon > Batas Kasir).
 class ApprovalRequest {
   final String id;
   final String requestNo;
+  final String cabang;
   final String type; // VOID_SALE, DISCOUNT_OVERRIDE
   final String status; // PENDING, APPROVED, REJECTED
   final String requestedBy;
@@ -977,6 +978,7 @@ class ApprovalRequest {
   const ApprovalRequest({
     required this.id,
     required this.requestNo,
+    this.cabang = 'GSI PUSAT',
     required this.type,
     required this.status,
     required this.requestedBy,
@@ -999,6 +1001,7 @@ class ApprovalRequest {
       ApprovalRequest(
         id: id,
         requestNo: requestNo,
+        cabang: cabang,
         type: type,
         status: status ?? this.status,
         requestedBy: requestedBy,
@@ -1015,6 +1018,7 @@ class ApprovalRequest {
   Map<String, dynamic> toJson() => {
         'id': id,
         'requestNo': requestNo,
+        'cabang': cabang,
         'type': type,
         'status': status,
         'requestedBy': requestedBy,
@@ -1032,6 +1036,7 @@ class ApprovalRequest {
       ApprovalRequest(
         id: json['id'] as String? ?? 'apr-0',
         requestNo: json['requestNo'] as String? ?? 'APR-0000',
+        cabang: json['cabang'] as String? ?? 'GSI PUSAT',
         type: json['type'] as String? ?? 'VOID_SALE',
         status: json['status'] as String? ?? 'PENDING',
         requestedBy: json['requestedBy'] as String? ?? 'KASIR',
@@ -1053,6 +1058,7 @@ class ApprovalRequest {
 class CourierSettlementRecord {
   final String id;
   final String settlementNo;
+  final String cabang;
   final DateTime settledAt;
   final String courierName;
   final List<String> orderNos;
@@ -1064,6 +1070,7 @@ class CourierSettlementRecord {
   const CourierSettlementRecord({
     required this.id,
     required this.settlementNo,
+    this.cabang = 'GSI PUSAT',
     required this.settledAt,
     required this.courierName,
     required this.orderNos,
@@ -1078,6 +1085,7 @@ class CourierSettlementRecord {
   Map<String, dynamic> toJson() => {
         'id': id,
         'settlementNo': settlementNo,
+        'cabang': cabang,
         'settledAt': settledAt.toIso8601String(),
         'courierName': courierName,
         'orderNos': orderNos,
@@ -1091,6 +1099,7 @@ class CourierSettlementRecord {
       CourierSettlementRecord(
         id: json['id'] as String? ?? 'cod-0',
         settlementNo: json['settlementNo'] as String? ?? 'COD-0000',
+        cabang: json['cabang'] as String? ?? 'GSI PUSAT',
         settledAt: DateTime.tryParse(json['settledAt'] as String? ?? '') ??
             DateTime.now(),
         courierName: json['courierName'] as String? ?? 'KURIR',
@@ -1101,6 +1110,136 @@ class CourierSettlementRecord {
         expectedCod: (json['expectedCod'] as num?)?.toDouble() ?? 0,
         depositedCod: (json['depositedCod'] as num?)?.toDouble() ?? 0,
         receivedBy: json['receivedBy'] as String? ?? 'ADMIN',
+        note: json['note'] as String? ?? '',
+      );
+}
+
+/// Transfer Stok Antar Cabang Multi-Toko:
+/// DRAFT -> APPROVED -> IN_TRANSIT -> RECEIVED_PARTIAL / RECEIVED_FULL / CANCELLED
+class StockTransfer {
+  final String id;
+  final String transferNo;
+  final String fromBranch;
+  final String toBranch;
+  final String status;
+  final String productId;
+  final String productName;
+  final String satuan;
+  final int isiPacking;
+  final int qtyRequested;
+  final int qtySent;
+  final int qtyReceived;
+  final int qtyDamaged;
+  final String createdBy;
+  final DateTime createdAt;
+  final String approvedBy;
+  final String receivedBy;
+  final DateTime? receivedAt;
+  final String note;
+
+  const StockTransfer({
+    required this.id,
+    required this.transferNo,
+    required this.fromBranch,
+    required this.toBranch,
+    required this.status,
+    required this.productId,
+    required this.productName,
+    required this.satuan,
+    this.isiPacking = 1,
+    required this.qtyRequested,
+    this.qtySent = 0,
+    this.qtyReceived = 0,
+    this.qtyDamaged = 0,
+    required this.createdBy,
+    required this.createdAt,
+    this.approvedBy = '',
+    this.receivedBy = '',
+    this.receivedAt,
+    this.note = '',
+  });
+
+  bool get isFinalized =>
+      status == 'RECEIVED_FULL' ||
+      status == 'RECEIVED_PARTIAL' ||
+      status == 'CANCELLED';
+
+  StockTransfer copyWith({
+    String? status,
+    int? qtySent,
+    int? qtyReceived,
+    int? qtyDamaged,
+    String? approvedBy,
+    String? receivedBy,
+    DateTime? receivedAt,
+    String? note,
+  }) =>
+      StockTransfer(
+        id: id,
+        transferNo: transferNo,
+        fromBranch: fromBranch,
+        toBranch: toBranch,
+        status: status ?? this.status,
+        productId: productId,
+        productName: productName,
+        satuan: satuan,
+        isiPacking: isiPacking,
+        qtyRequested: qtyRequested,
+        qtySent: qtySent ?? this.qtySent,
+        qtyReceived: qtyReceived ?? this.qtyReceived,
+        qtyDamaged: qtyDamaged ?? this.qtyDamaged,
+        createdBy: createdBy,
+        createdAt: createdAt,
+        approvedBy: approvedBy ?? this.approvedBy,
+        receivedBy: receivedBy ?? this.receivedBy,
+        receivedAt: receivedAt ?? this.receivedAt,
+        note: note ?? this.note,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'transferNo': transferNo,
+        'fromBranch': fromBranch,
+        'toBranch': toBranch,
+        'status': status,
+        'productId': productId,
+        'productName': productName,
+        'satuan': satuan,
+        'isiPacking': isiPacking,
+        'qtyRequested': qtyRequested,
+        'qtySent': qtySent,
+        'qtyReceived': qtyReceived,
+        'qtyDamaged': qtyDamaged,
+        'createdBy': createdBy,
+        'createdAt': createdAt.toIso8601String(),
+        'approvedBy': approvedBy,
+        'receivedBy': receivedBy,
+        'receivedAt': receivedAt?.toIso8601String(),
+        'note': note,
+      };
+
+  factory StockTransfer.fromJson(Map<String, dynamic> json) => StockTransfer(
+        id: json['id'] as String? ?? 'trf-0',
+        transferNo: json['transferNo'] as String? ?? 'TRF-0000',
+        fromBranch: json['fromBranch'] as String? ?? 'GSI PUSAT',
+        toBranch: json['toBranch'] as String? ?? 'CBG-01',
+        status: json['status'] as String? ?? 'DRAFT',
+        productId: json['productId'] as String? ?? '',
+        productName: json['productName'] as String? ?? '-',
+        satuan: json['satuan'] as String? ?? 'PCS',
+        isiPacking: (json['isiPacking'] as num?)?.toInt() ?? 1,
+        qtyRequested: (json['qtyRequested'] as num?)?.toInt() ?? 1,
+        qtySent: (json['qtySent'] as num?)?.toInt() ?? 0,
+        qtyReceived: (json['qtyReceived'] as num?)?.toInt() ?? 0,
+        qtyDamaged: (json['qtyDamaged'] as num?)?.toInt() ?? 0,
+        createdBy: json['createdBy'] as String? ?? 'ADMIN',
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+            DateTime.now(),
+        approvedBy: json['approvedBy'] as String? ?? '',
+        receivedBy: json['receivedBy'] as String? ?? '',
+        receivedAt: json['receivedAt'] != null
+            ? DateTime.tryParse(json['receivedAt'] as String)
+            : null,
         note: json['note'] as String? ?? '',
       );
 }

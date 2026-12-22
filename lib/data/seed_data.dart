@@ -6,6 +6,7 @@ import '../models/transaction.dart';
 class SeedData {
   static const List<String> allBranchNames = [
     'GSI PUSAT',
+    'CBG-01',
   ];
 
   static const List<String> salesList = [
@@ -24,7 +25,7 @@ class SeedData {
   ];
 
   /// 1 akun dummy per peran & tingkatan:
-  /// Admin, Kasir Internal (SoD), Kurir COD/POD, Reseller B2B (Plafon & Kontrak), 5 Tingkat Member, & Pembeli Biasa.
+  /// Admin, Kepala Cabang, Kasir Internal (SoD), Kurir COD/POD, Reseller B2B, 5 Tingkat Member, & Pembeli Biasa.
   static List<AppUser> users() => const [
         AppUser(
           id: 'usr-admin',
@@ -34,9 +35,27 @@ class SeedData {
           role: UserRole.admin,
           defaultBranch: 'GSI PUSAT',
           storeName: 'GSI PUSAT',
+          terminalId: 'ADM-01',
           canReceivingRestock: true,
           canStockOpname: true,
+          canRequestVoid: true,
           maxDiscountPercent: 100,
+        ),
+        AppUser(
+          id: 'usr-dummy-kacab',
+          username: 'kacab',
+          password: 'kacab',
+          fullName: 'KEPALA CABANG 1',
+          role: UserRole.kepalaCabang,
+          defaultBranch: 'CBG-01',
+          storeName: 'GSI CABANG 1',
+          terminalId: 'KCB-01',
+          email: 'kacab@gsi.local',
+          phone: '081200000009',
+          canReceivingRestock: true,
+          canStockOpname: true,
+          canRequestVoid: true,
+          maxDiscountPercent: 25,
         ),
         AppUser(
           id: 'usr-dummy-kasir',
@@ -46,10 +65,12 @@ class SeedData {
           role: UserRole.kasir,
           defaultBranch: 'GSI PUSAT',
           storeName: 'GSI PUSAT',
+          terminalId: 'POS-01',
           email: 'kasir@gsi.local',
           phone: '081200000010',
           canReceivingRestock: false,
           canStockOpname: false,
+          canRequestVoid: true,
           maxDiscountPercent: 5,
         ),
         AppUser(
@@ -208,7 +229,13 @@ class SeedData {
         Branch(
           code: 'GSI PUSAT',
           name: 'GSI PUSAT',
-          address: 'Griya Sarana Informatika',
+          address: 'Gudang Induk & Toko Pusat GSI',
+          phone: '-',
+        ),
+        Branch(
+          code: 'CBG-01',
+          name: 'GSI CABANG 1',
+          address: 'Toko Cabang 1 GSI',
           phone: '-',
         ),
       ];

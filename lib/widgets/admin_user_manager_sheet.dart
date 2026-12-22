@@ -33,9 +33,15 @@ Future<void> showAdminEditUserDialog(
     text: (user.contractDiscountPercent > 0 ? user.contractDiscountPercent : 2)
         .toStringAsFixed(0),
   );
+  final terminalCtrl = TextEditingController(text: user.terminalId);
   final newPassCtrl = TextEditingController();
+  String selectedBranch = store.branches.any((b) => b.code == user.defaultBranch)
+      ? user.defaultBranch
+      : store.selectedBranchCode;
   bool canReceiving = user.canReceivingRestock;
   bool canOpname = user.canStockOpname;
+  bool canRequestVoid = user.canRequestVoid;
+  bool forcePassChange = user.forcePasswordChange;
   AccountTierPreset selectedTier = user.tierPreset;
   String? errorText;
 
@@ -50,6 +56,21 @@ Future<void> showAdminEditUserDialog(
         final showStoreFields =
             selectedTier == AccountTierPreset.resellerB2B;
         final showKasirSodFields = selectedTier == AccountTierPreset.kasir;
+        final showBranchBinding = selectedTier == AccountTierPreset.kasir ||
+            selectedTier == AccountTierPreset.kepalaCabang ||
+            selectedTier == AccountTierPreset.kurir;
+        final allowedTiers = store.isAdmin
+            ? AccountTierPreset.values
+            : AccountTierPreset.values
+                .where(
+                  (t) =>
+                      t != AccountTierPreset.admin &&
+                      t != AccountTierPreset.kepalaCabang,
+                )
+                .toList();
+        if (!allowedTiers.contains(selectedTier)) {
+          selectedTier = allowedTiers.first;
+        }
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -97,7 +118,7 @@ Future<void> showAdminEditUserDialog(
                       color: AppTheme.primaryRed,
                     ),
                   ),
-                  items: AccountTierPreset.values
+                  items: allowedTiers
                       .map(
                         (t) => DropdownMenuItem(
                           value: t,
@@ -109,6 +130,47 @@ Future<void> showAdminEditUserDialog(
                     if (v != null) setSheetState(() => selectedTier = v);
                   },
                 ),
+                if (showBranchBinding) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedBranch,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Cabang Utama (store_id Terkunci)',
+                      prefixIcon: Icon(
+                        Icons.store_mall_directory_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                    items: store.branches
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b.code,
+                            child: Text('${b.code} • ${b.name}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: store.isAdmin
+                        ? (v) {
+                            if (v != null) {
+                              setSheetState(() => selectedBranch = v);
+                            }
+                          }
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: terminalCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'ID Terminal POS (misal: POS-01)',
+                      helperText: 'Dipakai untuk format nomor nota cabang',
+                      prefixIcon: Icon(
+                        Icons.point_of_sale_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: nameCtrl,
@@ -177,6 +239,15 @@ Future<void> showAdminEditUserDialog(
                     ),
                     value: canOpname,
                     onChanged: (v) => setSheetState(() => canOpname = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Izin Ajukan Void Nota ke Admin/Kacab',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    value: canRequestVoid,
+                    onChanged: (v) => setSheetState(() => canRequestVoid = v),
                   ),
                   TextField(
                     controller: maxDiscCtrl,
@@ -309,6 +380,15 @@ Future<void> showAdminEditUserDialog(
                     ),
                   ),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Wajib Ganti Password saat Login Berikutnya',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  value: forcePassChange,
+                  onChanged: (v) => setSheetState(() => forcePassChange = v),
+                ),
                 if (errorText != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -335,6 +415,9 @@ Future<void> showAdminEditUserDialog(
                       phone: phoneCtrl.text,
                       address: addrCtrl.text,
                       tier: selectedTier,
+                      defaultBranch: selectedBranch,
+                      terminalId: terminalCtrl.text,
+                      forcePasswordChange: forcePassChange,
                       storeName: storeNameCtrl.text,
                       storeAddress: storeAddrCtrl.text,
                       storeGmapsUrl: gmapsCtrl.text,
@@ -344,6 +427,7 @@ Future<void> showAdminEditUserDialog(
                       totalSpent: double.tryParse(spentCtrl.text),
                       canReceivingRestock: canReceiving,
                       canStockOpname: canOpname,
+                      canRequestVoid: canRequestVoid,
                       maxDiscountPercent: double.tryParse(maxDiscCtrl.text),
                       creditLimit: double.tryParse(creditLimitCtrl.text),
                       contractDiscountPercent:
@@ -420,6 +504,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
   static const _filters = [
     'SEMUA',
     'ADMIN',
+    'KEPALA CABANG',
     'KASIR',
     'KURIR',
     'RESELLER B2B',
@@ -431,6 +516,8 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
     switch (_filter) {
       case 'ADMIN':
         return u.isAdmin;
+      case 'KEPALA CABANG':
+        return u.isKepalaCabang;
       case 'KASIR':
         return u.isKasir;
       case 'KURIR':
@@ -450,6 +537,10 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
   Widget build(BuildContext context) {
     final store = context.watch<StoreProvider>();
     final users = store.users.where((u) {
+      if (store.isKepalaCabang &&
+          (u.isAdmin || !store.canManageBranch(u.defaultBranch))) {
+        return false;
+      }
       if (!_matchesFilter(u)) return false;
       if (_query.trim().isEmpty) return true;
       final q = _query.toLowerCase();
