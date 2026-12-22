@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
+import '../models/transaction.dart';
 import '../providers/store_provider.dart';
+import '../services/export_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/responsive.dart';
@@ -26,7 +27,7 @@ class HistoryScreen extends StatelessWidget {
       return ResponsiveContainer(
         maxWidth: 1000,
         child: DefaultTabController(
-          length: 2,
+          length: 3,
           child: Column(
             children: [
               Container(
@@ -35,8 +36,9 @@ class HistoryScreen extends StatelessWidget {
                   labelColor: tabColor,
                   indicatorColor: AppTheme.primaryRed,
                   tabs: const [
-                    Tab(text: 'History Penjualan'),
-                    Tab(text: 'Absensi Shift'),
+                    Tab(text: 'Penjualan'),
+                    Tab(text: 'Tutup Shift'),
+                    Tab(text: 'Absensi'),
                   ],
                 ),
               ),
@@ -44,6 +46,7 @@ class HistoryScreen extends StatelessWidget {
                 child: TabBarView(
                   children: [
                     _SalesHistoryTab(store: store),
+                    _ShiftClosingsTab(store: store),
                     _AttendanceHistoryTab(store: store),
                   ],
                 ),
@@ -57,7 +60,7 @@ class HistoryScreen extends StatelessWidget {
     return ResponsiveContainer(
       maxWidth: 1000,
       child: DefaultTabController(
-        length: 6,
+        length: 8,
         child: Column(
           children: [
             Container(
@@ -69,11 +72,13 @@ class HistoryScreen extends StatelessWidget {
                 indicatorColor: AppTheme.primaryRed,
                 tabs: const [
                   Tab(text: 'Penjualan'),
+                  Tab(text: 'Jurnal Audit'),
+                  Tab(text: 'Tutup Shift'),
                   Tab(text: 'Pembelian & Retur'),
                   Tab(text: 'Pergerakan Stok'),
                   Tab(text: 'Piutang / Hutang'),
                   Tab(text: 'Absensi'),
-                  Tab(text: 'Master & User'),
+                  Tab(text: 'Master & Pemulihan'),
                 ],
               ),
             ),
@@ -81,6 +86,8 @@ class HistoryScreen extends StatelessWidget {
               child: TabBarView(
                 children: [
                   _SalesHistoryTab(store: store),
+                  _AuditJournalTab(store: store),
+                  _ShiftClosingsTab(store: store),
                   _PurchasesReturnsTab(store: store),
                   _StockMovementsTab(store: store),
                   _DebtPaymentsTab(store: store),
@@ -101,6 +108,74 @@ class _SalesHistoryTab extends StatelessWidget {
 
   const _SalesHistoryTab({required this.store});
 
+  Future<void> _showVoidDialog(BuildContext context, SaleTransaction s) async {
+    final reasonCtrl = TextEditingController();
+    String? err;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Void / Reversal Nota ${s.invoiceNo}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Nota tidak dihapus keras demi jejak audit. Void akan menandai nota batal, mengembalikan stok otomatis, dan membuat entri Jurnal Reversal.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alasan Void / Pembatalan *',
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  err!,
+                  style: const TextStyle(
+                    color: AppTheme.primaryRed,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: () async {
+                final res = await store.voidSaleTransaction(
+                  saleId: s.id,
+                  reason: reasonCtrl.text,
+                );
+                if (!ctx.mounted) return;
+                if (res.ok) {
+                  Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(res.message)),
+                    );
+                  }
+                } else {
+                  setDialogState(() => err = res.message);
+                }
+              },
+              child: const Text('Konfirmasi Void'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (store.sales.isEmpty) {
@@ -118,17 +193,51 @@ class _SalesHistoryTab extends StatelessWidget {
             title: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    s.invoiceNo,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          s.invoiceNo,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            decoration:
+                                s.isVoided ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                      ),
+                      if (s.isVoided) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade100,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'VOID',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.red.shade800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 Text(
                   AppFormatters.rupiah(s.total),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w900,
-                    color: AppTheme.posGreen,
+                    color: s.isVoided ? Colors.grey : AppTheme.posGreen,
                     fontSize: 14,
+                    decoration: s.isVoided ? TextDecoration.lineThrough : null,
                   ),
                 ),
               ],
@@ -142,28 +251,196 @@ class _SalesHistoryTab extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 Text(
-                  store.isAdmin
+                  store.canViewCostAndMargin && !s.isVoided
                       ? '${AppFormatters.dateTimeShort(s.date)} • ${s.items.length} item • ${s.paymentMethod} • Profit: ${AppFormatters.rupiah(s.profit)}'
                       : '${AppFormatters.dateTimeShort(s.date)} • ${s.items.length} item • ${s.paymentMethod}',
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
-              ],
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.receipt_long, color: AppTheme.primaryNavy),
-              tooltip: 'Cetak Ulang Struk',
-              onPressed: () {
-                showDialog<void>(
-                  context: context,
-                  builder: (_) => ReceiptDialog(
-                    transaction: s,
-                    branch: store.branches.firstWhere(
-                      (b) => b.code == s.cabang,
-                      orElse: () => store.activeBranch,
+                if (s.isVoided)
+                  Text(
+                    'Dibatalkan: ${s.voidReason} (${s.voidedBy})',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.red.shade700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                );
-              },
+              ],
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (store.isAdmin && !s.isVoided)
+                  IconButton(
+                    icon: Icon(Icons.undo_rounded, color: Colors.red.shade700),
+                    tooltip: 'Void / Reversal Nota',
+                    onPressed: () => _showVoidDialog(context, s),
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.receipt_long, color: AppTheme.primaryNavy),
+                  tooltip: 'Cetak Ulang Struk',
+                  onPressed: () {
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => ReceiptDialog(
+                        transaction: s,
+                        branch: store.branches.firstWhere(
+                          (b) => b.code == s.cabang,
+                          orElse: () => store.activeBranch,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AuditJournalTab extends StatelessWidget {
+  final StoreProvider store;
+
+  const _AuditJournalTab({required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.auditJournal.isEmpty) {
+      return const Center(
+        child: Text(
+          'Jurnal audit immutable masih kosong.\nSetiap penjualan, void/reversal, pembelian, retur, dan tutup shift otomatis tercatat di sini.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: store.auditJournal.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final j = store.auditJournal[idx];
+        return Card(
+          child: ListTile(
+            dense: true,
+            leading: CircleAvatar(
+              radius: 17,
+              backgroundColor: j.isReversal
+                  ? Colors.red.shade100
+                  : AppTheme.primaryRed.withValues(alpha: 0.12),
+              child: Icon(
+                j.isReversal ? Icons.undo_rounded : Icons.menu_book_rounded,
+                size: 17,
+                color: j.isReversal ? Colors.red.shade800 : AppTheme.primaryRed,
+              ),
+            ),
+            title: Text(
+              '${j.journalNo} • ${j.type}${j.isReversal ? " (REVERSAL)" : ""}',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+            ),
+            subtitle: Text(
+              'Ref: ${j.refNo} • ${AppFormatters.dateTimeShort(j.timestamp)} • ${j.actor}\n'
+              'D: ${j.debitAccount}  |  K: ${j.creditAccount}\n'
+              '${j.note}',
+              style: const TextStyle(fontSize: 11),
+            ),
+            trailing: Text(
+              AppFormatters.rupiah(j.amount),
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 12.5,
+                color: j.isReversal ? Colors.red.shade700 : AppTheme.posGreen,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ShiftClosingsTab extends StatelessWidget {
+  final StoreProvider store;
+
+  const _ShiftClosingsTab({required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.shiftClosings.isEmpty) {
+      return const Center(
+        child: Text(
+          'Belum ada rekap Tutup Kasir (Blind Count).\nBuka tab Menu -> Tutup Kasir saat akhir shift.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: store.shiftClosings.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final s = store.shiftClosings[idx];
+        final isKlop = s.variance == 0;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${s.shiftNo} • ${s.cashierName}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        isKlop
+                            ? 'KLOP'
+                            : (s.variance > 0
+                                ? '+${AppFormatters.rupiah(s.variance)}'
+                                : '-${AppFormatters.rupiah(s.variance.abs())}'),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: isKlop
+                              ? const Color(0xFF047857)
+                              : Colors.orange.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${AppFormatters.dateTimeShort(s.closedAt)} • ${s.transactionCount} transaksi',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Modal Awal: ${AppFormatters.rupiah(s.openingCash)} • Tunai: ${AppFormatters.rupiah(s.cashSales)} • Transfer: ${AppFormatters.rupiah(s.transferSales)}\n'
+                  'Target Kas: ${AppFormatters.rupiah(s.expectedCash)} • Fisik Laci: ${AppFormatters.rupiah(s.countedCash)}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                if (s.note.isNotEmpty)
+                  Text(
+                    'Catatan: ${s.note}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -634,26 +911,27 @@ class _MasterDataTab extends StatelessWidget {
     );
   }
 
-  Future<void> _showRestoreDialog(BuildContext context) async {
-    final ctrl = TextEditingController();
+  Future<void> _showEncryptedExportDialog(BuildContext context) async {
+    final passCtrl = TextEditingController();
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Pulihkan Database dari Backup'),
+        title: const Text('Ekspor File Backup Terenkripsi (.gsienc)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Tempel teks Backup JSON terverifikasi SHA-256 yang pernah Anda simpan:',
+              'Backup diekspor sebagai file terenkripsi + MAC + checksum SHA-256 (bukan JSON mentah, aman dari kebocoran kredensial).',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
             TextField(
-              controller: ctrl,
-              maxLines: 5,
+              controller: passCtrl,
+              obscureText: true,
               decoration: const InputDecoration(
-                hintText: '{"app":"GSI","checksum":"...","data":{...}}',
+                labelText: 'Kata Sandi Enkripsi Backup (Opsional)',
+                hintText: 'Kosongkan untuk kunci master internal GSI',
               ),
             ),
           ],
@@ -663,54 +941,242 @@ class _MasterDataTab extends StatelessWidget {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Batal'),
           ),
-          ElevatedButton(
+          ElevatedButton.icon(
+            icon: const Icon(Icons.enhanced_encryption_rounded, size: 17),
+            label: const Text('Ekspor File .gsienc'),
             onPressed: () async {
-              final res = await store.restoreFromVerifiedBackupJson(ctrl.text);
+              final encoded = store.exportEncryptedBackup(
+                passphrase: passCtrl.text,
+              );
+              final stamp =
+                  '${DateTime.now().year}${DateTime.now().month.toString().padLeft(2, '0')}${DateTime.now().day.toString().padLeft(2, '0')}';
+              final res = await ExportService.saveTextFile(
+                filename: 'GSI_Backup_$stamp.gsienc',
+                content: encoded,
+                mimeType: 'application/octet-stream',
+              );
               if (!ctx.mounted) return;
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(res.message),
-                  backgroundColor:
-                      res.ok ? AppTheme.posGreen : AppTheme.primaryRed,
-                ),
-              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.message)),
+                );
+              }
             },
-            child: const Text('Verifikasi & Pulihkan'),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _confirmResetDemo(BuildContext context) async {
-    final ok = await showDialog<bool>(
+  Future<void> _showDryRunRestoreDialog(
+    BuildContext context, {
+    String? prefilledEnvelope,
+    String? slotLabel,
+  }) async {
+    final envCtrl = TextEditingController(text: prefilledEnvelope ?? '');
+    final passCtrl = TextEditingController();
+    String? statusMsg;
+    bool dryRunPassed = false;
+    int prevProducts = 0;
+    int prevSales = 0;
+    int prevUsers = 0;
+    int prevJournals = 0;
+    int prevSchema = 0;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Kosongkan Database?'),
-        content: const Text(
-          'Tindakan ini akan menghapus seluruh data (barang, transaksi, customer, supplier, dan akun lain) serta hanya menyisakan akun Admin (Master). Pastikan Anda sudah Backup jika diperlukan.',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            slotLabel != null
+                ? 'Dry-Run Restore: $slotLabel'
+                : 'Dry-Run & Pulihkan Backup (.gsienc)',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Langkah 1: Jalankan Dry-Run untuk memverifikasi enkripsi, MAC, dan SHA-256 sebelum menimpa database aktif.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                if (prefilledEnvelope == null) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: envCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Isi File Terenkripsi (GSIENC-V1....)',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Kata Sandi Backup (kosongkan jika default)',
+                  ),
+                ),
+                if (statusMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: dryRunPassed
+                          ? const Color(0xFFECFDF5)
+                          : const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      dryRunPassed
+                          ? '$statusMsg\nSkema v$prevSchema • $prevProducts barang • $prevSales nota • $prevUsers akun • $prevJournals jurnal'
+                          : statusMsg!,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: dryRunPassed
+                            ? const Color(0xFF047857)
+                            : Colors.red.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Tutup'),
+            ),
+            OutlinedButton(
+              onPressed: () {
+                final dry = store.dryRunEncryptedBackup(
+                  encodedEnvelope: envCtrl.text,
+                  passphrase: passCtrl.text,
+                );
+                setDialogState(() {
+                  dryRunPassed = dry.ok;
+                  statusMsg = dry.message;
+                  prevProducts = dry.productsCount;
+                  prevSales = dry.salesCount;
+                  prevUsers = dry.usersCount;
+                  prevJournals = dry.journalsCount;
+                  prevSchema = dry.schemaVersion;
+                });
+              },
+              child: const Text('Jalankan Dry-Run'),
+            ),
+            if (dryRunPassed)
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                ),
+                onPressed: () async {
+                  final res = await store.commitEncryptedBackupRestore(
+                    encodedEnvelope: envCtrl.text,
+                    passphrase: passCtrl.text,
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(res.message),
+                        backgroundColor:
+                            res.ok ? AppTheme.posGreen : AppTheme.primaryRed,
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Konfirmasi Pulihkan'),
+              ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Kosongkan'),
-          ),
-        ],
       ),
     );
-    if (ok == true) {
-      await store.resetDemoData();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Database dikosongkan — hanya menyisakan akun Admin')),
-        );
-      }
-    }
+  }
+
+  Future<void> _showMaintenanceResetDialog(BuildContext context) async {
+    final passCtrl = TextEditingController();
+    final phraseCtrl = TextEditingController();
+    String? err;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Mode Maintenance — Reset Database'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Tindakan sensitif! Sebelum reset, sistem otomatis menyimpan Auto-Backup Terenkripsi terlebih dahulu. Masukkan password Admin & ketik KONFIRMASI RESET.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Password Admin Master',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: phraseCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Ketik: KONFIRMASI RESET',
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    err!,
+                    style: const TextStyle(
+                      color: AppTheme.primaryRed,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: () async {
+                final res = await store.maintenanceWipeDatabase(
+                  adminPassword: passCtrl.text,
+                  confirmationPhrase: phraseCtrl.text,
+                );
+                if (!ctx.mounted) return;
+                if (res.ok) {
+                  Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(res.message)),
+                    );
+                  }
+                } else {
+                  setDialogState(() => err = res.message);
+                }
+              },
+              child: const Text('Backup & Reset'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -718,7 +1184,7 @@ class _MasterDataTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        // Keamanan & Backup Database Anti-Hilang Card
+        // Keamanan, Auto-Backup Terenkripsi & Dry-Run Restore Card
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -731,7 +1197,7 @@ class _MasterDataTab extends StatelessWidget {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Keamanan & Backup Database',
+                        'Backup Terenkripsi & Dry-Run Restore',
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 14.5,
@@ -751,52 +1217,82 @@ class _MasterDataTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Database tetap aman saat update APK (Backup Ganda + Migrasi Skema v${StoreProvider.currentSchemaVersion} + Password SHA-256).',
+                  'RBAC ketat + Password SHA-256 + Auto-Backup Terjadwal Terenkripsi (.gsienc) + Verifikasi Dry-Run sebelum restore.',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
-                const Divider(height: 18),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Mode Anti-Screenshot (Layar Aman)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Mencegah tangkapan & rekam layar di HP Android',
-                    style: TextStyle(fontSize: 11),
-                  ),
-                  value: store.screenShieldEnabled,
-                  onChanged: (v) => store.setScreenShield(v),
-                ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        icon: const Icon(Icons.backup_rounded, size: 17),
-                        label: const Text('Salin Backup'),
-                        onPressed: () {
-                          final jsonStr = store.exportVerifiedBackupJson();
-                          Clipboard.setData(ClipboardData(text: jsonStr));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Backup JSON (SHA-256) disalin! Simpan di catatan/WA aman.',
-                              ),
-                            ),
-                          );
-                        },
+                        icon: const Icon(Icons.enhanced_encryption_rounded, size: 17),
+                        label: const Text('Ekspor .gsienc'),
+                        onPressed: () => _showEncryptedExportDialog(context),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton.icon(
-                        icon: const Icon(Icons.restore_rounded, size: 17),
-                        label: const Text('Pulihkan'),
-                        onPressed: () => _showRestoreDialog(context),
+                        icon: const Icon(Icons.fact_check_outlined, size: 17),
+                        label: const Text('Dry-Run Restore'),
+                        onPressed: () => _showDryRunRestoreDialog(context),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Auto-Backup Terjadwal (Terenkripsi)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add_circle_outline, size: 16),
+                      label: const Text('Backup Sekarang'),
+                      onPressed: () async {
+                        await store.createScheduledAutoBackup(
+                          label: 'Auto-Backup Manual',
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Snapshot terenkripsi tersimpan ke slot auto-backup!'),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                ...store.scheduledBackups.map(
+                  (slot) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.lock_clock_rounded,
+                      color: AppTheme.posGreen,
+                      size: 19,
+                    ),
+                    title: Text(
+                      slot.label,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${AppFormatters.dateTimeShort(slot.createdAt)} • ${slot.itemCountSummary} data',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => _showDryRunRestoreDialog(
+                        context,
+                        prefilledEnvelope: slot.encryptedPayload,
+                        slotLabel: slot.label,
+                      ),
+                      child: const Text('Dry-Run'),
+                    ),
+                  ),
                 ),
                 if (store.securityLogs.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -1006,12 +1502,12 @@ class _MasterDataTab extends StatelessWidget {
         const SizedBox(height: 16),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.red.shade700,
-            side: BorderSide(color: Colors.red.shade200),
+            foregroundColor: Colors.grey.shade700,
+            side: BorderSide(color: Colors.grey.shade300),
           ),
-          icon: const Icon(Icons.delete_forever_outlined),
-          label: const Text('Kosongkan Database (Sisakan Admin)'),
-          onPressed: () => _confirmResetDemo(context),
+          icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+          label: const Text('Mode Maintenance (Terbatas • Wajib Password)'),
+          onPressed: () => _showMaintenanceResetDialog(context),
         ),
       ],
     );

@@ -7,7 +7,6 @@ import '../models/app_user.dart';
 import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
-import '../services/app_update_service.dart';
 import '../services/rust_pos_engine.dart';
 import '../services/security_service.dart';
 import '../services/sync_service.dart';
@@ -48,8 +47,11 @@ class StoreProvider extends ChangeNotifier {
   static const String _cloudConfigKey = 'toko_ara_cloud_config_v1';
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
-  static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
+  static const String _deviceIdKey = 'gsi_device_id_v1';
+  static const String _scheduledBackupsKey = 'gsi_scheduled_backups_v1';
+  static const String _lastAutoBackupKey = 'gsi_last_auto_backup_v1';
   static const int currentSchemaVersion = 6;
+  static const Duration sessionIdleTimeout = Duration(minutes: 30);
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -57,8 +59,25 @@ class StoreProvider extends ChangeNotifier {
   bool _isDarkMode = false;
   bool get isDarkMode => _isDarkMode;
 
-  bool _screenShieldEnabled = false;
-  bool get screenShieldEnabled => _screenShieldEnabled;
+  bool _checkoutLocked = false;
+  bool get isCheckoutLocked => _checkoutLocked;
+
+  DateTime? _lastActivityAt;
+  bool get isSessionExpired =>
+      _currentUser != null &&
+      !_currentUser!.isPelanggan &&
+      _lastActivityAt != null &&
+      DateTime.now().difference(_lastActivityAt!) > sessionIdleTimeout;
+
+  void touchSessionActivity() {
+    if (_currentUser != null) {
+      _lastActivityAt = DateTime.now();
+    }
+  }
+
+  /// RBAC: hanya Admin (Developer) yang boleh melihat HPP/Modal/Margin/Profit & konfigurasi API Server.
+  bool get canViewCostAndMargin => _currentUser != null && _currentUser!.isAdmin;
+  bool get canManageCloudSync => _currentUser != null && _currentUser!.isAdmin;
 
   // Brute-force login protection
   static const int maxFailedAttempts = 5;
@@ -74,26 +93,13 @@ class StoreProvider extends ChangeNotifier {
     return _lockoutUntil!.difference(DateTime.now()).inSeconds.clamp(1, 60);
   }
 
-  String _dbIntegrityStatus = 'Terverifikasi (SHA-256 + Backup Ganda)';
+  String _dbIntegrityStatus = 'Terverifikasi (Enkripsi + SHA-256 + Auto-Backup)';
   String get dbIntegrityStatus => _dbIntegrityStatus;
 
   Future<void> toggleDarkMode() async {
     _isDarkMode = !_isDarkMode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_themeModeKey, _isDarkMode);
-    notifyListeners();
-  }
-
-  Future<void> setScreenShield(bool enabled) async {
-    _screenShieldEnabled = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_screenShieldKey, enabled);
-    await AppUpdateService.setScreenSecure(enabled);
-    _recordSecurityLog(
-      event: 'SCREEN_SHIELD',
-      detail: enabled ? 'Mode anti-screenshot diaktifkan' : 'Mode anti-screenshot dimatikan',
-    );
-    await _persist();
     notifyListeners();
   }
 
@@ -127,6 +133,15 @@ class StoreProvider extends ChangeNotifier {
   List<StockMovement> _movements = [];
   List<DebtPaymentRecord> _debtPayments = [];
   List<CustomerOrder> _orders = [];
+  List<AuditJournalEntry> _auditJournal = [];
+  List<ShiftClosingRecord> _shiftClosings = [];
+  List<SyncQueueItem> _syncQueue = [];
+  List<ScheduledBackupSlot> _scheduledBackups = [];
+  int _syncRevision = 1;
+  String _deviceId = 'GSI-DEV-LOCAL';
+  String? _loadedOrderId;
+  Map<String, dynamic>? _pendingConflictSnapshot;
+  int? _pendingConflictRevision;
 
   // Active session state
   String _selectedBranchCode = 'GSI PUSAT';
@@ -142,6 +157,30 @@ class StoreProvider extends ChangeNotifier {
   List<AppUser> get users => List.unmodifiable(_users);
   List<AttendanceRecord> get attendance => List.unmodifiable(_attendance);
   List<SecurityLogEntry> get securityLogs => List.unmodifiable(_securityLogs);
+  List<AuditJournalEntry> get auditJournal => List.unmodifiable(_auditJournal);
+  List<ShiftClosingRecord> get shiftClosings => List.unmodifiable(_shiftClosings);
+  List<SyncQueueItem> get syncQueue => List.unmodifiable(_syncQueue);
+  List<ScheduledBackupSlot> get scheduledBackups =>
+      List.unmodifiable(_scheduledBackups);
+  int get syncRevision => _syncRevision;
+  String get deviceId => _deviceId;
+  String? get loadedOrderId => _loadedOrderId;
+  int get pendingSyncCount =>
+      _syncQueue.where((q) => q.status != 'SYNCED').length;
+  bool get hasSyncConflict => _pendingConflictSnapshot != null;
+  int? get pendingConflictRevision => _pendingConflictRevision;
+  int get lowStockCount => _products.where((p) => p.stockBase <= 5).length;
+  int get todayActiveSalesCount {
+    final now = DateTime.now();
+    return _sales
+        .where(
+          (s) =>
+              !s.isVoided &&
+              _isSameDay(s.date, now) &&
+              _matchesDashboardBranch(s.cabang),
+        )
+        .length;
+  }
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
@@ -243,14 +282,24 @@ class StoreProvider extends ChangeNotifier {
   double get todaySalesTotal {
     final now = DateTime.now();
     return _sales
-        .where((s) => _isSameDay(s.date, now) && _matchesDashboardBranch(s.cabang))
+        .where(
+          (s) =>
+              !s.isVoided &&
+              _isSameDay(s.date, now) &&
+              _matchesDashboardBranch(s.cabang),
+        )
         .fold(0, (sum, s) => sum + s.total);
   }
 
   double get todaySalesProfit {
     final now = DateTime.now();
     return _sales
-        .where((s) => _isSameDay(s.date, now) && _matchesDashboardBranch(s.cabang))
+        .where(
+          (s) =>
+              !s.isVoided &&
+              _isSameDay(s.date, now) &&
+              _matchesDashboardBranch(s.cabang),
+        )
         .fold(0, (sum, s) => sum + s.profit);
   }
 
@@ -299,6 +348,7 @@ class StoreProvider extends ChangeNotifier {
     final baseTotals = <String, int>{};
 
     for (final sale in _sales) {
+      if (sale.isVoided) continue;
       if (sale.date.isBefore(cutoff)) continue;
       if (!_matchesDashboardBranch(sale.cabang)) continue;
       for (final item in sale.items) {
@@ -387,9 +437,24 @@ class StoreProvider extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool(_themeModeKey) ?? false;
-    _screenShieldEnabled = prefs.getBool(_screenShieldKey) ?? false;
-    if (_screenShieldEnabled) {
-      AppUpdateService.setScreenSecure(true);
+    final storedDevId = prefs.getString(_deviceIdKey);
+    if (storedDevId != null && storedDevId.isNotEmpty) {
+      _deviceId = storedDevId;
+    } else {
+      _deviceId =
+          'GSI-${(DateTime.now().millisecondsSinceEpoch % 100000000).toString().padLeft(8, '0')}';
+      await prefs.setString(_deviceIdKey, _deviceId);
+    }
+
+    final backupsRaw = prefs.getString(_scheduledBackupsKey);
+    if (backupsRaw != null && backupsRaw.isNotEmpty) {
+      try {
+        _scheduledBackups = _safeParseList(
+          jsonDecode(backupsRaw),
+          ScheduledBackupSlot.fromJson,
+          const [],
+        );
+      } catch (_) {}
     }
 
     final cloudRaw = prefs.getString(_cloudConfigKey);
@@ -449,6 +514,16 @@ class StoreProvider extends ChangeNotifier {
     final migrated = _migrateUserPasswordsToSha256();
     if (migrated || !loaded) {
       await _persist();
+    }
+
+    // Auto-Backup Terjadwal Harian (simpan backup terenkripsi otomatis jika belum ada atau > 24 jam)
+    final lastAutoRaw = prefs.getString(_lastAutoBackupKey);
+    final lastAutoAt =
+        lastAutoRaw != null ? DateTime.tryParse(lastAutoRaw) : null;
+    if (_scheduledBackups.isEmpty ||
+        lastAutoAt == null ||
+        DateTime.now().difference(lastAutoAt).inHours >= 24) {
+      await createScheduledAutoBackup(label: 'Auto-Backup Terjadwal');
     }
 
     // Demi keamanan: setiap aplikasi dibuka ulang wajib login kembali (tidak auto-login),
@@ -537,6 +612,10 @@ class StoreProvider extends ChangeNotifier {
       _movements = [];
       _debtPayments = [];
       _orders = [];
+      _auditJournal = [];
+      _shiftClosings = [];
+      _syncQueue = [];
+      _syncRevision = 1;
       _selectedBranchCode = 'GSI PUSAT';
       _dashboardBranchFilter = 'SEMUA CABANG';
       _selectedCustomerId = '';
@@ -625,12 +704,30 @@ class StoreProvider extends ChangeNotifier {
       const [],
     );
     _orders = _safeParseList(data['orders'], CustomerOrder.fromJson, const []);
+    _auditJournal = _safeParseList(
+      data['auditJournal'],
+      AuditJournalEntry.fromJson,
+      const [],
+    );
+    _shiftClosings = _safeParseList(
+      data['shiftClosings'],
+      ShiftClosingRecord.fromJson,
+      const [],
+    );
+    _syncQueue = _safeParseList(
+      data['syncQueue'],
+      SyncQueueItem.fromJson,
+      const [],
+    );
+    _syncRevision = (data['syncRevision'] as num?)?.toInt() ?? 1;
     _selectedBranchCode = data['selectedBranchCode'] as String? ?? 'GSI PUSAT';
     _operatorName = data['operatorName'] as String? ?? 'ADMIN';
   }
 
   Map<String, dynamic> _buildSnapshotMap() => {
         'schemaVersion': currentSchemaVersion,
+        'syncRevision': _syncRevision,
+        'deviceId': _deviceId,
         'savedAt': DateTime.now().toIso8601String(),
         'branches': _branches.map((e) => e.toJson()).toList(),
         'users': _users.map((e) => e.toJson()).toList(),
@@ -646,6 +743,9 @@ class StoreProvider extends ChangeNotifier {
         'movements': _movements.map((e) => e.toJson()).toList(),
         'debtPayments': _debtPayments.map((e) => e.toJson()).toList(),
         'orders': _orders.map((e) => e.toJson()).toList(),
+        'auditJournal': _auditJournal.take(500).map((e) => e.toJson()).toList(),
+        'shiftClosings': _shiftClosings.take(200).map((e) => e.toJson()).toList(),
+        'syncQueue': _syncQueue.take(100).map((e) => e.toJson()).toList(),
         'selectedBranchCode': _selectedBranchCode,
         'operatorName': _operatorName,
       };
@@ -674,6 +774,13 @@ class StoreProvider extends ChangeNotifier {
     _movements = List.of(SeedData.initialMovements());
     _debtPayments = List.of(SeedData.initialDebtPayments());
     _orders = List.of(SeedData.initialOrders());
+    _auditJournal = [];
+    _shiftClosings = [];
+    _syncQueue = [];
+    _syncRevision = 1;
+    _loadedOrderId = null;
+    _pendingConflictSnapshot = null;
+    _pendingConflictRevision = null;
     _selectedBranchCode = 'GSI PUSAT';
     _dashboardBranchFilter = 'SEMUA CABANG';
     _selectedCustomerId = '';
@@ -704,72 +811,247 @@ class StoreProvider extends ChangeNotifier {
     }
   }
 
-  String exportVerifiedBackupJson() {
-    final snapshot = _buildSnapshotMap();
-    final dataJson = jsonEncode(snapshot);
-    final checksum = SecurityService.computeSnapshotChecksum(dataJson);
-    _recordSecurityLog(
-      event: 'BACKUP_EXPORT',
-      detail: 'Backup database diekspor (${_products.length} produk, ${_sales.length} penjualan)',
+  void _appendJournal({
+    required String type,
+    required String refNo,
+    required String debitAccount,
+    required String creditAccount,
+    required double amount,
+    required String note,
+    bool isReversal = false,
+    String reversedRefNo = '',
+  }) {
+    final now = DateTime.now();
+    final seq = (_auditJournal.length + 1).toString().padLeft(4, '0');
+    _auditJournal.insert(
+      0,
+      AuditJournalEntry(
+        id: 'jrn-${now.microsecondsSinceEpoch}',
+        journalNo: 'JRN-${now.year % 100}${now.month.toString().padLeft(2, '0')}-$seq',
+        timestamp: now,
+        actor: _currentUser?.username.toUpperCase() ?? _operatorName,
+        role: _currentUser?.role.label ?? 'ADMIN',
+        type: type,
+        refNo: refNo,
+        debitAccount: debitAccount,
+        creditAccount: creditAccount,
+        amount: amount,
+        note: note,
+        isReversal: isReversal,
+        reversedRefNo: reversedRefNo,
+      ),
     );
-    _persist();
-    notifyListeners();
-    return jsonEncode({
-      'app': 'GSI',
-      'schemaVersion': currentSchemaVersion,
-      'exportedAt': DateTime.now().toIso8601String(),
-      'checksum': checksum,
-      'data': snapshot,
-    });
   }
 
-  Future<({bool ok, String message})> restoreFromVerifiedBackupJson(
-    String rawBackup,
-  ) async {
-    try {
-      final parsed = jsonDecode(rawBackup.trim()) as Map<String, dynamic>;
-      final data = parsed['data'];
-      final expectedChecksum = parsed['checksum'] as String?;
-      if (data is! Map<String, dynamic> || expectedChecksum == null) {
-        return (ok: false, message: 'Format file backup tidak valid.');
-      }
-      final actualChecksum = SecurityService.computeSnapshotChecksum(
-        jsonEncode(data),
-      );
-      if (!SecurityService.constantTimeEquals(expectedChecksum, actualChecksum)) {
-        _recordSecurityLog(
-          event: 'RESTORE_REJECTED',
-          detail: 'Restore ditolak: checksum SHA-256 tidak cocok (data korup/diubah)',
-          severity: 'CRITICAL',
-        );
-        await _persist();
-        notifyListeners();
-        return (
-          ok: false,
-          message: 'Keamanan: Checksum SHA-256 backup tidak cocok (file rusak/dimodifikasi).',
-        );
-      }
-      _applySnapshotMap(data);
-      _recordSecurityLog(
-        event: 'BACKUP_RESTORE',
-        detail: 'Database berhasil dipulihkan (${_products.length} produk, ${_sales.length} penjualan)',
-        severity: 'WARN',
-      );
-      await _persist();
-      notifyListeners();
-      return (
-        ok: true,
-        message: 'Database berhasil dipulihkan (${_products.length} barang, ${_sales.length} nota)!',
-      );
-    } catch (e) {
-      return (ok: false, message: 'Gagal membaca JSON backup: $e');
+  void _enqueueSyncChange({
+    required String idempotencyKey,
+    required String action,
+    required String summary,
+  }) {
+    _syncRevision += 1;
+    if (_syncQueue.any((q) => q.idempotencyKey == idempotencyKey)) return;
+    _syncQueue.insert(
+      0,
+      SyncQueueItem(
+        idempotencyKey: idempotencyKey,
+        action: action,
+        summary: summary,
+        createdAt: DateTime.now(),
+        status: 'PENDING',
+      ),
+    );
+    if (_syncQueue.length > 100) {
+      _syncQueue = _syncQueue.sublist(0, 100);
     }
   }
 
-  Future<void> resetDemoData() async {
-    _loadSeedData();
+  /// Ekspor backup terenkripsi (.gsienc) + MAC + SHA-256 (tidak membocorkan plaintext JSON / API Key).
+  String exportEncryptedBackup({
+    required String passphrase,
+    String label = 'Backup Manual Terenkripsi',
+  }) {
+    final encoded = SecurityService.encryptBackupEnvelope(
+      snapshot: _buildSnapshotMap(),
+      schemaVersion: currentSchemaVersion,
+      passphrase: passphrase,
+      label: label,
+    );
+    _recordSecurityLog(
+      event: 'BACKUP_ENCRYPTED_EXPORT',
+      detail: '$label diekspor (${_products.length} produk, ${_sales.length} nota)',
+    );
+    _persist();
+    notifyListeners();
+    return encoded;
+  }
+
+  /// Auto-Backup terjadwal terenkripsi (disimpan ke slot riwayat lokal hingga 3 slot).
+  Future<ScheduledBackupSlot> createScheduledAutoBackup({
+    String label = 'Auto-Backup Terjadwal',
+    String passphrase = '',
+  }) async {
+    final now = DateTime.now();
+    final encoded = SecurityService.encryptBackupEnvelope(
+      snapshot: _buildSnapshotMap(),
+      schemaVersion: currentSchemaVersion,
+      passphrase: passphrase,
+      label: label,
+    );
+    final slot = ScheduledBackupSlot(
+      id: 'bkp-${now.millisecondsSinceEpoch}',
+      label: label,
+      createdAt: now,
+      encryptedPayload: encoded,
+      itemCountSummary: _products.length + _sales.length + _users.length,
+    );
+    _scheduledBackups.insert(0, slot);
+    if (_scheduledBackups.length > 3) {
+      _scheduledBackups = _scheduledBackups.sublist(0, 3);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _scheduledBackupsKey,
+      jsonEncode(_scheduledBackups.map((e) => e.toJson()).toList()),
+    );
+    await prefs.setString(_lastAutoBackupKey, now.toIso8601String());
+    notifyListeners();
+    return slot;
+  }
+
+  /// Dry-Run Restore: mendekripsi & memvalidasi checksum + isi backup TANPA mengubah database aktif!
+  ({
+    bool ok,
+    String message,
+    int schemaVersion,
+    DateTime? createdAt,
+    String? label,
+    int productsCount,
+    int salesCount,
+    int usersCount,
+    int journalsCount,
+    Map<String, dynamic>? snapshot,
+  }) dryRunEncryptedBackup({
+    required String encodedEnvelope,
+    required String passphrase,
+  }) {
+    final res = SecurityService.decryptAndVerifyBackupEnvelope(
+      encodedEnvelope: encodedEnvelope,
+      passphrase: passphrase,
+    );
+    if (!res.ok || res.snapshot == null) {
+      return (
+        ok: false,
+        message: res.message,
+        schemaVersion: res.schemaVersion,
+        createdAt: res.createdAt,
+        label: res.label,
+        productsCount: 0,
+        salesCount: 0,
+        usersCount: 0,
+        journalsCount: 0,
+        snapshot: null,
+      );
+    }
+    final snap = res.snapshot!;
+    return (
+      ok: true,
+      message: res.message,
+      schemaVersion: res.schemaVersion,
+      createdAt: res.createdAt,
+      label: res.label,
+      productsCount: (snap['products'] as List?)?.length ?? 0,
+      salesCount: (snap['sales'] as List?)?.length ?? 0,
+      usersCount: (snap['users'] as List?)?.length ?? 0,
+      journalsCount: (snap['auditJournal'] as List?)?.length ?? 0,
+      snapshot: snap,
+    );
+  }
+
+  /// Commit Restore setelah Dry-Run lolos (hanya Admin + otomatis membuat safety backup sebelum menimpa).
+  Future<({bool ok, String message})> commitEncryptedBackupRestore({
+    required String encodedEnvelope,
+    required String passphrase,
+  }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin yang dapat memulihkan backup.');
+    }
+    final dry = dryRunEncryptedBackup(
+      encodedEnvelope: encodedEnvelope,
+      passphrase: passphrase,
+    );
+    if (!dry.ok || dry.snapshot == null) {
+      _recordSecurityLog(
+        event: 'RESTORE_REJECTED',
+        detail: dry.message,
+        severity: 'CRITICAL',
+      );
+      await _persist();
+      notifyListeners();
+      return (ok: false, message: dry.message);
+    }
+
+    // Safety pre-restore snapshot before mutating DB
+    await createScheduledAutoBackup(label: 'Safety Pre-Restore');
+    _applySnapshotMap(dry.snapshot!);
+    _recordSecurityLog(
+      event: 'BACKUP_RESTORE',
+      detail:
+          'Restore terenkripsi berhasil (${_products.length} produk, ${_sales.length} nota, ${_auditJournal.length} jurnal)',
+      severity: 'WARN',
+    );
     await _persist();
     notifyListeners();
+    return (
+      ok: true,
+      message:
+          'Database berhasil dipulihkan (${_products.length} barang, ${_sales.length} nota, ${_users.length} akun)!',
+    );
+  }
+
+  /// Mode Maintenance: Reset database memerlukan RBAC Admin + Password Admin + Frasa Konfirmasi + Auto-Backup otomatis.
+  Future<({bool ok, String message})> maintenanceWipeDatabase({
+    required String adminPassword,
+    required String confirmationPhrase,
+  }) async {
+    final user = _currentUser;
+    if (user == null || !user.isAdmin) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin Master yang berwenang.');
+    }
+    if (!SecurityService.verifyPassword(
+      username: user.username,
+      inputPassword: adminPassword.trim(),
+      storedPassword: user.password,
+    )) {
+      _recordSecurityLog(
+        event: 'MAINTENANCE_RESET_DENIED',
+        detail: 'Password Admin salah saat percobaan reset maintenance',
+        severity: 'CRITICAL',
+      );
+      await _persist();
+      notifyListeners();
+      return (ok: false, message: 'Password Admin tidak cocok.');
+    }
+    if (confirmationPhrase.trim().toUpperCase() != 'KONFIRMASI RESET') {
+      return (
+        ok: false,
+        message: 'Ketik persis "KONFIRMASI RESET" untuk melanjutkan.',
+      );
+    }
+
+    // Wajib buat backup terenkripsi otomatis sebelum reset
+    await createScheduledAutoBackup(label: 'Pre-Maintenance Reset');
+    _loadSeedData();
+    _recordSecurityLog(
+      event: 'MAINTENANCE_RESET_OK',
+      detail: 'Reset database maintenance selesai (backup otomatis tersimpan)',
+      severity: 'CRITICAL',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Database berhasil direset bersih. Backup otomatis pra-reset tetap tersimpan aman.',
+    );
   }
 
   Future<void> _persist() async {
@@ -784,17 +1066,23 @@ class StoreProvider extends ChangeNotifier {
     final checksum = SecurityService.computeSnapshotChecksum(encoded);
     await prefs.setString(_storageKey, encoded);
     await prefs.setString(_checksumKey, checksum);
-    if (_autoSync && !_isSyncing) {
-      // Background best-effort sync; stays silent on offline errors
+    if (_autoSync && !_isSyncing && canManageCloudSync) {
+      final idemKey = 'auto-$_deviceId-rev$_syncRevision';
       SyncService.pushSnapshot(
         baseUrl: _apiBaseUrl,
         apiKey: _apiKey,
         branchCode: _selectedBranchCode,
         snapshot: payload,
+        idempotencyKey: idemKey,
+        clientRevision: _syncRevision,
+        deviceId: _deviceId,
       ).then((res) {
         if (res.success) {
           _lastSyncTime = DateTime.now();
           _lastSyncMessage = res.message;
+          _syncQueue = _syncQueue
+              .map((q) => q.status == 'SYNCED' ? q : q.copyWith(status: 'SYNCED'))
+              .toList();
           notifyListeners();
         }
       });
@@ -806,6 +1094,7 @@ class StoreProvider extends ChangeNotifier {
     required String apiKey,
     required bool autoSync,
   }) async {
+    if (!canManageCloudSync) return;
     _apiBaseUrl = apiBaseUrl.trim().isEmpty
         ? SyncService.defaultApiBaseUrl
         : apiBaseUrl.trim();
@@ -824,6 +1113,9 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<SyncResult> testCloudConnection() async {
+    if (!canManageCloudSync) {
+      return const SyncResult(success: false, message: 'Akses ditolak: khusus Admin.');
+    }
     _isSyncing = true;
     notifyListeners();
     final res = await SyncService.testConnection(
@@ -837,23 +1129,78 @@ class StoreProvider extends ChangeNotifier {
     return res;
   }
 
-  Future<SyncResult> pushToCloud() async {
+  Future<SyncResult> pushToCloud({String? explicitIdempotencyKey}) async {
+    if (!canManageCloudSync) {
+      return const SyncResult(success: false, message: 'Akses ditolak: khusus Admin.');
+    }
     _isSyncing = true;
     notifyListeners();
+    final idemKey = explicitIdempotencyKey ?? 'push-$_deviceId-rev$_syncRevision';
     final res = await SyncService.pushSnapshot(
       baseUrl: _apiBaseUrl,
       apiKey: _apiKey,
       branchCode: _selectedBranchCode,
       snapshot: _buildSnapshotMap(),
+      idempotencyKey: idemKey,
+      clientRevision: _syncRevision,
+      deviceId: _deviceId,
     );
     _isSyncing = false;
     _lastSyncMessage = res.message;
-    if (res.success) _lastSyncTime = DateTime.now();
+    if (res.success) {
+      _lastSyncTime = DateTime.now();
+      _syncQueue = _syncQueue
+          .map((q) => q.status == 'SYNCED' ? q : q.copyWith(status: 'SYNCED', lastError: ''))
+          .toList();
+    } else {
+      final exists = _syncQueue.any((q) => q.idempotencyKey == idemKey);
+      if (exists) {
+        _syncQueue = _syncQueue
+            .map(
+              (q) => q.idempotencyKey == idemKey
+                  ? q.copyWith(
+                      retryCount: q.retryCount + 1,
+                      status: 'FAILED',
+                      lastError: res.message,
+                    )
+                  : q,
+            )
+            .toList();
+      } else {
+        _syncQueue.insert(
+          0,
+          SyncQueueItem(
+            idempotencyKey: idemKey,
+            action: 'SYNC_PUSH',
+            summary: 'Push Rev #$_syncRevision (${_sales.length} nota, ${_products.length} produk)',
+            createdAt: DateTime.now(),
+            retryCount: 1,
+            status: 'FAILED',
+            lastError: res.message,
+          ),
+        );
+      }
+    }
+    await _persist();
     notifyListeners();
     return res;
   }
 
+  Future<SyncResult> processSyncRetryQueue() async {
+    final pending = _syncQueue.where((q) => q.status != 'SYNCED').toList();
+    if (pending.isEmpty) {
+      return const SyncResult(
+        success: true,
+        message: 'Antrean sinkronisasi kosong — semua data sudah tersinkron.',
+      );
+    }
+    return pushToCloud(explicitIdempotencyKey: pending.first.idempotencyKey);
+  }
+
   Future<SyncResult> pullFromCloud() async {
+    if (!canManageCloudSync) {
+      return const SyncResult(success: false, message: 'Akses ditolak: khusus Admin.');
+    }
     _isSyncing = true;
     notifyListeners();
     final res = await SyncService.pullSnapshot(
@@ -861,10 +1208,26 @@ class StoreProvider extends ChangeNotifier {
       apiKey: _apiKey,
     );
     if (res.success && res.payload != null) {
+      final remoteRev = res.remoteRevision ?? 0;
+      // Deteksi konflik: ada antrean lokal belum terunggah saat menarik data dari server!
+      if (pendingSyncCount > 0) {
+        _pendingConflictSnapshot = res.payload!;
+        _pendingConflictRevision = remoteRev;
+        _isSyncing = false;
+        _lastSyncMessage =
+            'Konflik terdeteksi: ada $pendingSyncCount perubahan lokal belum diunggah (Lokal Rev #$_syncRevision vs Server Rev #$remoteRev). Pilih resolusi konflik.';
+        notifyListeners();
+        return SyncResult(
+          success: false,
+          hasConflict: true,
+          remoteRevision: remoteRev,
+          message: _lastSyncMessage,
+        );
+      }
       try {
+        await createScheduledAutoBackup(label: 'Safety Pre-Pull Server');
         _applySnapshotMap(res.payload!);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_storageKey, jsonEncode(_buildSnapshotMap()));
+        await _persist();
         _lastSyncTime = DateTime.now();
       } catch (e) {
         _isSyncing = false;
@@ -877,6 +1240,82 @@ class StoreProvider extends ChangeNotifier {
     _lastSyncMessage = res.message;
     notifyListeners();
     return res;
+  }
+
+  /// Resolusi Konflik Sinkronisasi: MERGE (gabung aman tanpa kehilangan nota lokal), USE_SERVER, atau KEEP_LOCAL.
+  Future<({bool ok, String message})> resolveSyncConflict(String strategy) async {
+    if (!canManageCloudSync) {
+      return (ok: false, message: 'Akses ditolak: khusus Admin.');
+    }
+    final remote = _pendingConflictSnapshot;
+    if (remote == null) {
+      return (ok: false, message: 'Tidak ada konflik sinkronisasi yang tertunda.');
+    }
+
+    if (strategy == 'KEEP_LOCAL') {
+      _pendingConflictSnapshot = null;
+      _pendingConflictRevision = null;
+      _lastSyncMessage = 'Konflik diselesaikan: mempertahankan data lokal (Rev #$_syncRevision).';
+      notifyListeners();
+      return (ok: true, message: _lastSyncMessage);
+    }
+
+    await createScheduledAutoBackup(label: 'Safety Pre-Conflict-$strategy');
+
+    if (strategy == 'USE_SERVER') {
+      _applySnapshotMap(remote);
+      _syncQueue = _syncQueue.map((q) => q.copyWith(status: 'SYNCED')).toList();
+      _pendingConflictSnapshot = null;
+      _pendingConflictRevision = null;
+      _lastSyncTime = DateTime.now();
+      _lastSyncMessage = 'Konflik diselesaikan: menggunakan data terbaru dari server.';
+      await _persist();
+      notifyListeners();
+      return (ok: true, message: _lastSyncMessage);
+    }
+
+    // MERGE: gabungkan nota penjualan, order, & jurnal lokal yg belum ada di server (by id/idempotencyKey)
+    final localSales = List<SaleTransaction>.from(_sales);
+    final localOrders = List<CustomerOrder>.from(_orders);
+    final localJournal = List<AuditJournalEntry>.from(_auditJournal);
+    final localRev = _syncRevision;
+
+    _applySnapshotMap(remote);
+    final serverSaleKeys = {
+      for (final s in _sales) s.id,
+      for (final s in _sales) if (s.idempotencyKey.isNotEmpty) s.idempotencyKey,
+    };
+    for (final ls in localSales) {
+      if (!serverSaleKeys.contains(ls.id) &&
+          (ls.idempotencyKey.isEmpty || !serverSaleKeys.contains(ls.idempotencyKey))) {
+        _sales.insert(0, ls);
+      }
+    }
+    final serverOrderIds = {for (final o in _orders) o.id};
+    for (final lo in localOrders) {
+      if (!serverOrderIds.contains(lo.id)) {
+        _orders.insert(0, lo);
+      }
+    }
+    final serverJrnIds = {for (final j in _auditJournal) j.id};
+    for (final lj in localJournal) {
+      if (!serverJrnIds.contains(lj.id)) {
+        _auditJournal.insert(0, lj);
+      }
+    }
+    _syncRevision = (_syncRevision > localRev ? _syncRevision : localRev) + 1;
+    _pendingConflictSnapshot = null;
+    _pendingConflictRevision = null;
+    _lastSyncTime = DateTime.now();
+    _lastSyncMessage = 'Konflik digabungkan aman (Merge Rev #$_syncRevision — tanpa nota hilang).';
+    _recordSecurityLog(
+      event: 'SYNC_CONFLICT_MERGED',
+      detail: _lastSyncMessage,
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: _lastSyncMessage);
   }
 
   // Session & Filter Controls
@@ -1018,13 +1457,21 @@ class StoreProvider extends ChangeNotifier {
   }
 
   void clearCart() {
+    if (_checkoutLocked) return;
     _cart.clear();
+    _loadedOrderId = null;
     _posTransactionDate = DateTime.now();
     notifyListeners();
   }
 
-  void loadOrderToCart(CustomerOrder order) {
+  /// Muat pesanan online ke Kasir dengan pengaman anti double-deduction.
+  bool loadOrderToCart(CustomerOrder order) {
+    if (_checkoutLocked) return false;
+    if (order.stockDeducted || order.normalizedStatus == 'SELESAI') {
+      return false;
+    }
     _selectedCustomerId = order.customerId;
+    _loadedOrderId = order.id;
     _cart = List<CartItem>.from(order.items);
     final idx = _orders.indexWhere((o) => o.id == order.id);
     if (idx != -1 && _orders[idx].stageIndex < 1) {
@@ -1050,91 +1497,380 @@ class StoreProvider extends ChangeNotifier {
     }
     _persist();
     notifyListeners();
+    return true;
+  }
+
+  /// Validasi stok & cegah stok minus sebelum mengunci checkout.
+  ({bool ok, String message}) validateCheckoutStock() {
+    if (_cart.isEmpty) {
+      return (ok: false, message: 'Keranjang belanja masih kosong.');
+    }
+    if (_loadedOrderId != null) {
+      final linked = _orders.where((o) => o.id == _loadedOrderId).toList();
+      if (linked.isNotEmpty && linked.first.stockDeducted) {
+        return (
+          ok: false,
+          message:
+              'Pesanan ${linked.first.orderNo} sudah pernah dipotong stoknya (dicegah double-deduction).',
+        );
+      }
+    }
+    for (final item in _cart) {
+      final pIdx = _products.indexWhere((p) => p.id == item.productId);
+      if (pIdx == -1) continue;
+      final neededBase = item.qty * item.isiPacking;
+      if (_products[pIdx].stockBase < neededBase) {
+        return (
+          ok: false,
+          message:
+              'Stok ${item.namaProduk} tidak cukup (tersisa ${_products[pIdx].stockBase}, butuh $neededBase).',
+        );
+      }
+    }
+    return (ok: true, message: 'Stok terkunci & siap checkout.');
   }
 
   Future<SaleTransaction> completeSale({
     required String paymentMethod,
     required double paidAmount,
+    String? idempotencyKey,
   }) async {
-    final invoiceNo = AppFormatters.generateInvoice('PJ');
-    final total = cartTotal;
-    final cost = cartTotalCost;
-    final change = paidAmount > total ? paidAmount - total : 0.0;
-    final customer = activeCustomer;
+    if (_checkoutLocked) {
+      throw StateError('Checkout sedang diproses (lock aktif, cegah transaksi ganda).');
+    }
+    _checkoutLocked = true;
+    notifyListeners();
+    try {
+      final now = DateTime.now();
+      final idemKey = idempotencyKey ??
+          'sale-$_deviceId-${now.microsecondsSinceEpoch}';
 
-    final tx = SaleTransaction(
-      id: 'sale-${DateTime.now().millisecondsSinceEpoch}',
-      invoiceNo: invoiceNo,
-      date: DateTime(
-        _posTransactionDate.year,
-        _posTransactionDate.month,
-        _posTransactionDate.day,
-        DateTime.now().hour,
-        DateTime.now().minute,
-      ),
-      cabang: _selectedBranchCode,
-      operatorName: _operatorName,
-      salesName: _selectedSalesName,
-      customerId: customer.id,
-      customerName: customer.nama,
-      priceTier: customer.priceTier.label,
-      paymentMethod: paymentMethod,
-      total: total,
-      paidAmount: paidAmount,
-      changeAmount: change,
-      totalCost: cost,
-      items: List<CartItem>.from(_cart),
+      // Idempotency guard: jika kunci sudah pernah sukses, kembalikan transaksi yang sama
+      final duplicate = _sales.where((s) => s.idempotencyKey == idemKey).toList();
+      if (duplicate.isNotEmpty) {
+        return duplicate.first;
+      }
+
+      // Kunci snapshot item & harga saat checkout agar tidak berubah di tengah transaksi
+      final lockedItems = List<CartItem>.from(_cart);
+      final total = lockedItems.fold<double>(0, (s, i) => s + i.subtotal);
+      final cost = lockedItems.fold<double>(0, (s, i) => s + i.totalCost);
+      final change = paidAmount > total ? paidAmount - total : 0.0;
+      final customer = activeCustomer;
+      final invoiceNo = AppFormatters.generateInvoice('PJ');
+      final linkedOrderId = _loadedOrderId;
+
+      // Cegah double-deduction jika pesanan online sudah pernah memotong stok
+      bool skipStockDeduction = false;
+      int linkedOrderIdx = -1;
+      if (linkedOrderId != null) {
+        linkedOrderIdx = _orders.indexWhere((o) => o.id == linkedOrderId);
+        if (linkedOrderIdx != -1 && _orders[linkedOrderIdx].stockDeducted) {
+          skipStockDeduction = true;
+        }
+      }
+
+      final tx = SaleTransaction(
+        id: 'sale-${now.millisecondsSinceEpoch}',
+        invoiceNo: invoiceNo,
+        date: DateTime(
+          _posTransactionDate.year,
+          _posTransactionDate.month,
+          _posTransactionDate.day,
+          now.hour,
+          now.minute,
+        ),
+        cabang: _selectedBranchCode,
+        operatorName: _operatorName,
+        salesName: _selectedSalesName,
+        customerId: customer.id,
+        customerName: customer.nama,
+        priceTier: customer.priceTier.label,
+        paymentMethod: paymentMethod,
+        total: total,
+        paidAmount: paidAmount,
+        changeAmount: change,
+        totalCost: cost,
+        items: lockedItems,
+        idempotencyKey: idemKey,
+        sourceOrderId: linkedOrderId,
+      );
+
+      _sales.insert(0, tx);
+
+      // Deduct stock atomically & record stock movement (only once!)
+      if (!skipStockDeduction) {
+        for (final item in tx.items) {
+          final pIdx = _products.indexWhere((p) => p.id == item.productId);
+          if (pIdx != -1) {
+            final delta = -(item.qty * item.isiPacking);
+            final updatedStock =
+                (_products[pIdx].stockBase + delta).clamp(0, 999999);
+            _products[pIdx] = _products[pIdx].copyWith(stockBase: updatedStock);
+            _movements.insert(
+              0,
+              StockMovement(
+                id: 'mov-${DateTime.now().microsecondsSinceEpoch}',
+                date: tx.date,
+                cabang: tx.cabang,
+                productName: item.namaProduk,
+                type: 'PENJUALAN',
+                deltaBase: delta,
+                afterStock: updatedStock,
+                refNo: tx.invoiceNo,
+              ),
+            );
+          }
+        }
+      }
+
+      // Mark linked online order atomically as stockDeducted + SELESAI
+      if (linkedOrderIdx != -1) {
+        final ord = _orders[linkedOrderIdx];
+        final doneEvent = OrderTrackingEvent(
+          status: 'SELESAI',
+          title: 'Pesanan selesai diproses di Kasir',
+          description: 'Nota $invoiceNo diterbitkan & stok sudah dikunci.',
+          location: activeBranch.name,
+          timestamp: now,
+          updatedBy: _operatorName,
+        );
+        _orders[linkedOrderIdx] = ord.copyWith(
+          status: 'SELESAI',
+          stockDeducted: true,
+          estimatedDelivery: 'Selesai di Kasir',
+          trackingHistory: [doneEvent, ...ord.trackingHistory],
+        );
+      }
+
+      // Update customer receivable if tempo/underpaid
+      if (paymentMethod == 'PIUTANG' || paidAmount < total) {
+        final unpaid = total - paidAmount;
+        if (unpaid > 0) {
+          final cIdx = _customers.indexWhere((c) => c.id == customer.id);
+          if (cIdx != -1) {
+            _customers[cIdx] = _customers[cIdx].copyWith(
+              piutang: _customers[cIdx].piutang + unpaid,
+            );
+          }
+        }
+      }
+
+      // Immutable Audit Journal entry
+      final debitAcct = paymentMethod == 'TUNAI'
+          ? '1-1100 Kas Tunai'
+          : paymentMethod == 'TRANSFER'
+              ? '1-1200 Bank / Transfer'
+              : '1-1300 Piutang Dagang';
+      _appendJournal(
+        type: 'SALE',
+        refNo: invoiceNo,
+        debitAccount: debitAcct,
+        creditAccount: '4-1000 Pendapatan Penjualan',
+        amount: total,
+        note: 'Penjualan ${customer.nama} ($paymentMethod, ${lockedItems.length} item)',
+      );
+      _enqueueSyncChange(
+        idempotencyKey: idemKey,
+        action: 'SALE',
+        summary: 'Nota $invoiceNo (${AppFormatters.rupiah(total)})',
+      );
+
+      // Tambah total belanja ke akun member/pembeli yang terhubung untuk kenaikan tingkatan otomatis
+      _addUserSpending(
+        customerId: customer.id,
+        amount: total,
+      );
+
+      _cart.clear();
+      _loadedOrderId = null;
+      _posTransactionDate = DateTime.now();
+      touchSessionActivity();
+      await _persist();
+      notifyListeners();
+      return tx;
+    } finally {
+      _checkoutLocked = false;
+      notifyListeners();
+    }
+  }
+
+  /// Akuntansi & Audit Immutable: Void / Reversal Nota Penjualan (TIDAK pernah hapus keras!).
+  Future<({bool ok, String message})> voidSaleTransaction({
+    required String saleId,
+    required String reason,
+  }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin yang berwenang melakukan Void Nota.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return (ok: false, message: 'Alasan Void / pembatalan wajib diisi untuk jejak audit.');
+    }
+    final idx = _sales.indexWhere((s) => s.id == saleId);
+    if (idx == -1) {
+      return (ok: false, message: 'Nota penjualan tidak ditemukan.');
+    }
+    final target = _sales[idx];
+    if (target.isVoided) {
+      return (ok: false, message: 'Nota ${target.invoiceNo} sudah berstatus VOID.');
+    }
+
+    final now = DateTime.now();
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+
+    // 1. Mark sale as VOID (tetap tersimpan sebagai bukti audit!)
+    _sales[idx] = target.copyWith(
+      isVoided: true,
+      voidReason: cleanReason,
+      voidedBy: actor,
+      voidedAt: now,
     );
 
-    _sales.insert(0, tx);
-
-    // Deduct stock & record stock movement
-    for (final item in tx.items) {
+    // 2. Restore stock & record stock movement reversal
+    for (final item in target.items) {
       final pIdx = _products.indexWhere((p) => p.id == item.productId);
       if (pIdx != -1) {
-        final delta = -(item.qty * item.isiPacking);
-        final updatedStock = (_products[pIdx].stockBase + delta).clamp(0, 999999);
+        final delta = item.qty * item.isiPacking;
+        final updatedStock = _products[pIdx].stockBase + delta;
         _products[pIdx] = _products[pIdx].copyWith(stockBase: updatedStock);
         _movements.insert(
           0,
           StockMovement(
-            id: 'mov-${DateTime.now().microsecondsSinceEpoch}',
-            date: tx.date,
-            cabang: tx.cabang,
+            id: 'mov-void-${DateTime.now().microsecondsSinceEpoch}',
+            date: now,
+            cabang: target.cabang,
             productName: item.namaProduk,
-            type: 'PENJUALAN',
+            type: 'VOID PENJUALAN',
             deltaBase: delta,
             afterStock: updatedStock,
-            refNo: tx.invoiceNo,
+            refNo: 'VOID-${target.invoiceNo}',
           ),
         );
       }
     }
 
-    // Update customer receivable if tempo/underpaid
-    if (paymentMethod == 'PIUTANG' || paidAmount < total) {
-      final unpaid = total - paidAmount;
+    // 3. Reverse customer receivable if tempo/underpaid
+    if (target.paymentMethod == 'PIUTANG' || target.paidAmount < target.total) {
+      final unpaid = (target.total - target.paidAmount).clamp(0.0, double.infinity);
       if (unpaid > 0) {
-        final cIdx = _customers.indexWhere((c) => c.id == customer.id);
+        final cIdx = _customers.indexWhere((c) => c.id == target.customerId);
         if (cIdx != -1) {
           _customers[cIdx] = _customers[cIdx].copyWith(
-            piutang: _customers[cIdx].piutang + unpaid,
+            piutang: (_customers[cIdx].piutang - unpaid).clamp(0.0, double.infinity),
           );
         }
       }
     }
 
-    // Tambah total belanja ke akun member/pembeli yang terhubung untuk kenaikan tingkatan otomatis
-    _addUserSpending(
-      customerId: customer.id,
-      amount: total,
+    // 4. Write Immutable Reversal Journal Entry
+    final creditAcct = target.paymentMethod == 'TUNAI'
+        ? '1-1100 Kas Tunai'
+        : target.paymentMethod == 'TRANSFER'
+            ? '1-1200 Bank / Transfer'
+            : '1-1300 Piutang Dagang';
+    _appendJournal(
+      type: 'VOID_SALE',
+      refNo: 'REV-${target.invoiceNo}',
+      debitAccount: '4-1090 Retur / Void Penjualan',
+      creditAccount: creditAcct,
+      amount: target.total,
+      note: 'Void Nota ${target.invoiceNo} oleh $actor • Alasan: $cleanReason',
+      isReversal: true,
+      reversedRefNo: target.invoiceNo,
     );
-
-    _cart.clear();
-    _posTransactionDate = DateTime.now();
+    _recordSecurityLog(
+      event: 'SALE_VOIDED',
+      detail: 'Void Nota ${target.invoiceNo} (${AppFormatters.rupiah(target.total)}) • Alasan: $cleanReason',
+      severity: 'WARN',
+    );
+    _enqueueSyncChange(
+      idempotencyKey: 'void-${target.invoiceNo}',
+      action: 'VOID_SALE',
+      summary: 'Void Nota ${target.invoiceNo}',
+    );
     await _persist();
     notifyListeners();
-    return tx;
+    return (
+      ok: true,
+      message: 'Nota ${target.invoiceNo} dibatalkan (VOID), stok dikembalikan & jurnal reversal tercatat.',
+    );
+  }
+
+  /// Tutup Kasir (Blind Count): menghitung selisih fisik uang laci vs kas sistem tanpa membocorkan target sebelum hitung!
+  Future<ShiftClosingRecord> closeCashierShift({
+    required double openingCash,
+    required double countedCash,
+    String note = '',
+  }) async {
+    final now = DateTime.now();
+    final lastCloseAt = _shiftClosings.isEmpty ? null : _shiftClosings.first.closedAt;
+    final shiftSales = _sales.where((s) {
+      if (s.isVoided) return false;
+      if (!_isSameDay(s.date, now)) return false;
+      if (lastCloseAt != null && !s.date.isAfter(lastCloseAt)) return false;
+      return true;
+    }).toList();
+
+    double cashSales = 0;
+    double transferSales = 0;
+    double receivableSales = 0;
+    for (final s in shiftSales) {
+      if (s.paymentMethod == 'TUNAI') {
+        cashSales += s.total;
+      } else if (s.paymentMethod == 'TRANSFER') {
+        transferSales += s.total;
+      } else {
+        receivableSales += s.total;
+      }
+    }
+
+    final expectedCash = openingCash + cashSales;
+    final shiftNo = AppFormatters.generateInvoice('SHF');
+    final record = ShiftClosingRecord(
+      id: 'shf-${now.millisecondsSinceEpoch}',
+      shiftNo: shiftNo,
+      closedAt: now,
+      cabang: _selectedBranchCode,
+      cashierName: _currentUser != null
+          ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+          : _operatorName,
+      openingCash: openingCash,
+      cashSales: cashSales,
+      transferSales: transferSales,
+      receivableSales: receivableSales,
+      expectedCash: expectedCash,
+      countedCash: countedCash,
+      transactionCount: shiftSales.length,
+      note: note.trim(),
+    );
+
+    _shiftClosings.insert(0, record);
+    _appendJournal(
+      type: 'SHIFT_CLOSE',
+      refNo: shiftNo,
+      debitAccount: '1-1100 Kas Laci (Fisik)',
+      creditAccount: '1-1190 Rekonsiliasi Shift Kasir',
+      amount: countedCash,
+      note:
+          'Tutup Shift ${record.cashierName} • Target ${AppFormatters.rupiah(expectedCash)} • Fisik ${AppFormatters.rupiah(countedCash)} • Selisih ${AppFormatters.rupiah(record.variance)}',
+    );
+    _recordSecurityLog(
+      event: 'SHIFT_CLOSED',
+      detail: 'Tutup Kasir $shiftNo (Selisih: ${AppFormatters.rupiah(record.variance)})',
+      severity: record.variance == 0 ? 'INFO' : 'WARN',
+    );
+    _enqueueSyncChange(
+      idempotencyKey: 'shift-$shiftNo',
+      action: 'SHIFT_CLOSE',
+      summary: 'Tutup Kasir $shiftNo',
+    );
+    await createScheduledAutoBackup(label: 'Auto-Backup Tutup Shift $shiftNo');
+    await _persist();
+    notifyListeners();
+    return record;
   }
 
   // Product Management
@@ -1247,6 +1983,19 @@ class StoreProvider extends ChangeNotifier {
       }
     }
 
+    _appendJournal(
+      type: 'PURCHASE',
+      refNo: invoiceNo,
+      debitAccount: '1-1400 Persediaan Barang',
+      creditAccount: paymentMethod == 'HUTANG' ? '2-1100 Hutang Supplier' : '1-1100 Kas / Bank',
+      amount: total,
+      note: 'Pembelian ${product.namaProduk} ($qty ${unit.satuan}) dari ${supplier.nama}',
+    );
+    _enqueueSyncChange(
+      idempotencyKey: 'pur-$invoiceNo',
+      action: 'PURCHASE',
+      summary: 'Pembelian $invoiceNo (${AppFormatters.rupiah(total)})',
+    );
     await _persist();
     notifyListeners();
     return tx;
@@ -1307,6 +2056,15 @@ class StoreProvider extends ChangeNotifier {
       );
     }
 
+    _appendJournal(
+      type: 'RETURN',
+      refNo: inv,
+      debitAccount: type == 'PENJUALAN' ? '4-1090 Retur Penjualan' : '2-1100 Hutang Supplier',
+      creditAccount: type == 'PENJUALAN' ? '1-1100 Kas / Piutang' : '1-1400 Persediaan Barang',
+      amount: total,
+      note: 'Retur $type: ${product.namaProduk} ($qty ${unit.satuan}) • $reason',
+      isReversal: true,
+    );
     await _persist();
     notifyListeners();
     return record;
@@ -1350,6 +2108,14 @@ class StoreProvider extends ChangeNotifier {
       );
     }
 
+    _appendJournal(
+      type: 'STOCK_OPNAME',
+      refNo: 'SO-${now.month}${now.day}',
+      debitAccount: '1-1400 Persediaan Barang',
+      creditAccount: '5-1900 Selisih Stok Opname',
+      amount: (record.diff.abs() * product.baseCost),
+      note: 'Opname ${product.namaProduk}: sistem ${record.systemStock} -> fisik ${record.actualStock} ($note)',
+    );
     await _persist();
     notifyListeners();
     return record;
@@ -1379,6 +2145,14 @@ class StoreProvider extends ChangeNotifier {
         note: note.isEmpty ? 'Pembayaran piutang customer' : note,
       ),
     );
+    _appendJournal(
+      type: 'DEBT_PAYMENT',
+      refNo: 'PIU-${DateTime.now().millisecondsSinceEpoch % 10000}',
+      debitAccount: method == 'TUNAI' ? '1-1100 Kas Tunai' : '1-1200 Bank / Transfer',
+      creditAccount: '1-1300 Piutang Dagang',
+      amount: amount,
+      note: 'Pelunasan piutang ${customer.nama} ($method)',
+    );
     await _persist();
     notifyListeners();
   }
@@ -1405,6 +2179,14 @@ class StoreProvider extends ChangeNotifier {
         method: method,
         note: note.isEmpty ? 'Pembayaran hutang supplier' : note,
       ),
+    );
+    _appendJournal(
+      type: 'DEBT_PAYMENT',
+      refNo: 'HUT-${DateTime.now().millisecondsSinceEpoch % 10000}',
+      debitAccount: '2-1100 Hutang Supplier',
+      creditAccount: method == 'TUNAI' ? '1-1100 Kas Tunai' : '1-1200 Bank / Transfer',
+      amount: amount,
+      note: 'Pembayaran hutang ${supplier.nama} ($method)',
     );
     await _persist();
     notifyListeners();
@@ -1663,6 +2445,7 @@ class StoreProvider extends ChangeNotifier {
     _lockoutUntil = null;
     final logged = matched.first;
     _currentUser = logged;
+    _lastActivityAt = DateTime.now();
     _operatorName = logged.username.toUpperCase();
     if (branchCode != null && branchCode.isNotEmpty) {
       _selectedBranchCode = branchCode;
@@ -2043,6 +2826,7 @@ class StoreProvider extends ChangeNotifier {
     required String userId,
     required bool approve,
   }) async {
+    if (!isAdmin && !isKasir) return;
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     final target = _users[idx];
@@ -2186,6 +2970,7 @@ class StoreProvider extends ChangeNotifier {
     required String userId,
     required bool approve,
   }) async {
+    if (!isAdmin) return null;
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return null;
     final target = _users[idx];
@@ -2321,6 +3106,9 @@ class StoreProvider extends ChangeNotifier {
     String newPassword = '',
     double? totalSpent,
   }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin yang dapat mengubah data akun.');
+    }
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) {
       return (ok: false, message: 'Akun tidak ditemukan.');
@@ -2521,6 +3309,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> adminCancelMemberStatus(String userId) async {
+    if (!isAdmin) return;
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     final target = _users[idx];
@@ -2547,6 +3336,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> adminCancelResellerStatus(String userId) async {
+    if (!isAdmin) return;
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx == -1) return;
     final target = _users[idx];
@@ -2576,6 +3366,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> deleteUser(String userId) async {
+    if (!isAdmin) return;
     if (_currentUser?.id == userId) return;
     final target = _users.where((u) => u.id == userId).toList();
     if (target.isEmpty) return;

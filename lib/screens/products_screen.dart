@@ -258,35 +258,31 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           runSpacing: 8,
                           children: [
                             _SimplePriceItem(
-                              label: 'Pelanggan Biasa',
+                              label: 'Umum',
                               value: unit.hargaUmum,
                             ),
                             _SimplePriceItem(
-                              label: 'Member Biasa',
+                              label: 'Member',
                               value: unit.priceForMemberTier(MemberTier.biasa),
-                            ),
-                            _SimplePriceItem(
-                              label: 'Bronze',
-                              value: unit.priceForMemberTier(MemberTier.bronze),
-                            ),
-                            _SimplePriceItem(
-                              label: 'Silver',
-                              value: unit.priceForMemberTier(MemberTier.silver),
-                            ),
-                            _SimplePriceItem(
-                              label: 'Gold',
-                              value: unit.priceForMemberTier(MemberTier.gold),
-                            ),
-                            _SimplePriceItem(
-                              label: 'Platinum',
-                              value: unit.priceForMemberTier(MemberTier.platinum),
                             ),
                             _SimplePriceItem(
                               label: 'Reseller (Termurah)',
                               value: unit.lowestResellerPrice,
                               highlight: true,
                             ),
+                            _SimplePriceItem(
+                              label: 'Khusus / Grosir',
+                              value: unit.hargaKhusus,
+                            ),
                           ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Diskon Member Bronze–Platinum dihitung otomatis dari harga Umum ke Reseller.',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: Colors.grey.shade600,
+                          ),
                         ),
                       ],
                     ),

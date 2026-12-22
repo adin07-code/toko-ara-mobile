@@ -292,8 +292,18 @@ class _PosScreenState extends State<PosScreen> {
                     ),
                     trailing: ElevatedButton(
                       onPressed: () {
-                        store.loadOrderToCart(ord);
+                        final loaded = store.loadOrderToCart(ord);
                         Navigator.pop(ctx);
+                        if (!loaded) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Pesanan ini sudah pernah dipotong stoknya (dicegah double-deduction).',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         _openCartAndPaySheet(context, store);
                       },
                       child: const Text('Buka'),
@@ -848,24 +858,42 @@ class _PosScreenState extends State<PosScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                   icon: const Icon(Icons.check_circle_rounded),
-                  label: const Text('Selesai & Lihat Struk'),
-                  onPressed: () async {
-                    HapticFeedback.heavyImpact();
-                    final tx = await store.completeSale(
-                      paymentMethod: method,
-                      paidAmount: paid,
-                    );
-                    if (!ctx.mounted) return;
-                    Navigator.pop(ctx);
-                    if (!context.mounted) return;
-                    await showDialog<void>(
-                      context: context,
-                      builder: (_) => ReceiptDialog(
-                        transaction: tx,
-                        branch: store.activeBranch,
-                      ),
-                    );
-                  },
+                  label: Text(
+                    store.isCheckoutLocked
+                        ? 'Mengunci Stok & Memproses...'
+                        : 'Selesai & Lihat Struk',
+                  ),
+                  onPressed: store.isCheckoutLocked
+                      ? null
+                      : () async {
+                          final stockCheck = store.validateCheckoutStock();
+                          if (!stockCheck.ok) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(stockCheck.message),
+                                  backgroundColor: AppTheme.primaryRed,
+                                ),
+                              );
+                            }
+                            return;
+                          }
+                          HapticFeedback.heavyImpact();
+                          final tx = await store.completeSale(
+                            paymentMethod: method,
+                            paidAmount: paid,
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!context.mounted) return;
+                          await showDialog<void>(
+                            context: context,
+                            builder: (_) => ReceiptDialog(
+                              transaction: tx,
+                              branch: store.activeBranch,
+                            ),
+                          );
+                        },
                 ),
               ],
             ),

@@ -6,6 +6,7 @@ import 'package:toko_ara_mobile/main.dart';
 import 'package:toko_ara_mobile/models/app_user.dart';
 import 'package:toko_ara_mobile/models/product.dart';
 import 'package:toko_ara_mobile/providers/store_provider.dart';
+import 'package:toko_ara_mobile/services/export_service.dart';
 import 'package:toko_ara_mobile/services/rust_pos_engine.dart';
 import 'package:toko_ara_mobile/services/security_service.dart';
 
@@ -337,14 +338,37 @@ void main() {
     final ord = await store2.submitCustomerSelfOrder();
     expect(store2.orders.first.orderNo, ord.orderNo);
 
-    final backupJson = store2.exportVerifiedBackupJson();
-    final tampered = backupJson
-        .replaceFirst('"GSI"', '"TamperedApp"')
-        .replaceFirst('"GSI PUSAT"', '"HACKED"');
-    final badRestore = await store2.restoreFromVerifiedBackupJson(tampered);
-    expect(badRestore.ok, isFalse);
+    expect(await store2.login(username: 'admin', password: 'admin'), isTrue);
+    final encrypted = store2.exportEncryptedBackup(passphrase: 'rahasia2026');
+    expect(encrypted.startsWith('GSIENC-V1.'), isTrue);
+    expect(encrypted.contains('GSI PUSAT'), isFalse); // Never plaintext!
 
-    final goodRestore = await store2.restoreFromVerifiedBackupJson(backupJson);
+    // Wrong passphrase & tampered payload must fail dry-run!
+    final wrongPassDry = store2.dryRunEncryptedBackup(
+      encodedEnvelope: encrypted,
+      passphrase: 'salah',
+    );
+    expect(wrongPassDry.ok, isFalse);
+
+    final tampered = '${encrypted.substring(0, encrypted.length - 4)}XXXX';
+    final badDry = store2.dryRunEncryptedBackup(
+      encodedEnvelope: tampered,
+      passphrase: 'rahasia2026',
+    );
+    expect(badDry.ok, isFalse);
+
+    // Valid dry-run + commit restore
+    final goodDry = store2.dryRunEncryptedBackup(
+      encodedEnvelope: encrypted,
+      passphrase: 'rahasia2026',
+    );
+    expect(goodDry.ok, isTrue);
+    expect(goodDry.productsCount, 1);
+
+    final goodRestore = await store2.commitEncryptedBackupRestore(
+      encodedEnvelope: encrypted,
+      passphrase: 'rahasia2026',
+    );
     expect(goodRestore.ok, isTrue);
 
     final storeAfterUpdate = StoreProvider();
@@ -352,6 +376,105 @@ void main() {
     expect(storeAfterUpdate.isLoggedIn, isFalse);
     expect(
       storeAfterUpdate.orders.any((o) => o.orderNo == ord.orderNo),
+      isTrue,
+    );
+  });
+
+  test('Production Controls: RBAC masking, Anti Double-Deduction, Void Reversal, Blind Count, CSV Export & Maintenance Reset', () async {
+    final store = StoreProvider();
+    await store.init();
+    final prod = _sampleTestProduct(); // stockBase = 100
+    await store.saveProduct(prod);
+
+    // 1. RBAC: Kasir (Reseller) cannot see HPP/Margin or manage Cloud Sync or Void
+    expect(await store.login(username: 'reseller', password: 'reseller'), isTrue);
+    expect(store.canViewCostAndMargin, isFalse);
+    expect(store.canManageCloudSync, isFalse);
+
+    final kasirCsv = ExportService.buildSalesCsv(
+      store.sales,
+      includeCostAndProfit: store.canViewCostAndMargin,
+    );
+    expect(kasirCsv.contains('HPP / Modal'), isFalse);
+
+    // 2. Buyer creates online order -> Admin loads to POS -> stock deducted ONCE & anti double-deduction!
+    await store.logout();
+    expect(await store.login(username: 'pembeli', password: 'pembeli'), isTrue);
+    store.addToCart(prod, qty: 3);
+    final onlineOrder = await store.submitCustomerSelfOrder();
+
+    await store.logout();
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    expect(store.canViewCostAndMargin, isTrue);
+    expect(store.canManageCloudSync, isTrue);
+
+    expect(store.loadOrderToCart(onlineOrder), isTrue);
+    expect(store.validateCheckoutStock().ok, isTrue);
+    final sale = await store.completeSale(
+      paymentMethod: 'TUNAI',
+      paidAmount: 50000,
+      idempotencyKey: 'idem-sale-001',
+    );
+    expect(store.products.first.stockBase, 97); // 100 - 3
+    expect(store.orders.first.stockDeducted, isTrue);
+    // Attempting to reload already-deducted order is blocked!
+    expect(store.loadOrderToCart(store.orders.first), isFalse);
+    // Idempotency guard: duplicate call with same key returns same invoice without deducting stock again!
+    final dup = await store.completeSale(
+      paymentMethod: 'TUNAI',
+      paidAmount: 50000,
+      idempotencyKey: 'idem-sale-001',
+    );
+    expect(dup.invoiceNo, sale.invoiceNo);
+    expect(store.products.first.stockBase, 97);
+
+    // 3. Blind Count Tutup Kasir calculates exact variance & records Audit Journal + Auto-Backup
+    final shift = await store.closeCashierShift(
+      openingCash: 100000,
+      countedCash: 100000 + sale.total - 2000, // kurang Rp 2.000
+      note: 'Shift pagi',
+    );
+    expect(shift.expectedCash, 100000 + sale.total);
+    expect(shift.variance, -2000);
+    expect(store.auditJournal.any((j) => j.type == 'SHIFT_CLOSE'), isTrue);
+
+    // 4. Void / Reversal (immutable — never hard-deletes invoice, restores stock & logs reversal journal)
+    final voidRes = await store.voidSaleTransaction(
+      saleId: sale.id,
+      reason: 'Salah input barang',
+    );
+    expect(voidRes.ok, isTrue);
+    expect(store.sales.first.isVoided, isTrue);
+    expect(store.products.first.stockBase, 100); // Restored!
+    expect(
+      store.auditJournal.any((j) => j.type == 'VOID_SALE' && j.isReversal),
+      isTrue,
+    );
+
+    // Admin CSV includes HPP & Profit + Audit Journal CSV works
+    final adminCsv = ExportService.buildSalesCsv(
+      store.sales,
+      includeCostAndProfit: true,
+    );
+    expect(adminCsv.contains('HPP / Modal'), isTrue);
+    expect(adminCsv.contains('VOID'), isTrue);
+    expect(ExportService.buildAuditJournalCsv(store.auditJournal).contains('VOID_SALE'), isTrue);
+
+    // 5. Maintenance Reset requires valid Admin password + exact phrase & auto-creates safety backup!
+    final failMaint = await store.maintenanceWipeDatabase(
+      adminPassword: 'wrong',
+      confirmationPhrase: 'KONFIRMASI RESET',
+    );
+    expect(failMaint.ok, isFalse);
+
+    final okMaint = await store.maintenanceWipeDatabase(
+      adminPassword: 'admin',
+      confirmationPhrase: 'KONFIRMASI RESET',
+    );
+    expect(okMaint.ok, isTrue);
+    expect(store.products, isEmpty);
+    expect(
+      store.scheduledBackups.any((b) => b.label.contains('Pre-Maintenance')),
       isTrue,
     );
   });

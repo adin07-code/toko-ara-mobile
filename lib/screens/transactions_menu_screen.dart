@@ -7,6 +7,7 @@ import '../models/partner.dart';
 import '../models/product.dart';
 import '../models/transaction.dart';
 import '../providers/store_provider.dart';
+import '../services/export_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/responsive.dart';
@@ -23,22 +24,52 @@ class TransactionsMenuScreen extends StatelessWidget {
     final store = context.watch<StoreProvider>();
 
     final isAdmin = store.isAdmin;
+    final pendingApprovals = store.pendingMemberApplications.length +
+        (isAdmin ? store.pendingResellerApplications.length : 0);
     final items = [
+      _MenuAction(
+        title: 'Tutup Kasir (Blind Count)',
+        subtitle:
+            'Rekonsiliasi fisik uang laci per shift (${store.shiftClosings.length} rekap)',
+        icon: Icons.point_of_sale_rounded,
+        color: const Color(0xFF059669),
+        onTap: () => _openBlindCountShiftSheet(context, store),
+      ),
+      _MenuAction(
+        title: 'Ekspor Laporan CSV / Excel',
+        subtitle: isAdmin
+            ? 'Ekspor Penjualan, Jurnal Audit, Tutup Shift, & Stok (.csv)'
+            : 'Ekspor Penjualan & Rekap Shift (.csv)',
+        icon: Icons.table_view_rounded,
+        color: const Color(0xFF0F766E),
+        onTap: () => _openCsvExportSheet(context, store),
+      ),
+      _MenuAction(
+        title: 'Pesanan & Lacak Pengiriman',
+        subtitle:
+            '${store.orders.where((o) => o.normalizedStatus != 'SELESAI' && !o.isCancelled).length} pesanan aktif • Update status & resi',
+        icon: Icons.local_shipping_rounded,
+        color: Colors.indigo,
+        onTap: () => _openOrderManagerSheet(context, store),
+      ),
       if (isAdmin)
         _MenuAction(
-          title: 'Kelola Semua Akun (Admin)',
-          subtitle:
-              '${store.users.length} akun • Ubah level, edit, batalkan, & hapus',
+          title: 'Kelola Akun & Verifikasi',
+          subtitle: pendingApprovals > 0
+              ? '${store.users.length} akun • $pendingApprovals verifikasi menunggu'
+              : '${store.users.length} akun • Edit level, profil, & verifikasi',
           icon: Icons.manage_accounts_rounded,
           color: AppTheme.primaryRed,
-          onTap: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            builder: (_) => const AdminUserManagerSheet(),
-          ),
+          onTap: () => _openAccountHubSheet(context, store),
+        )
+      else
+        _MenuAction(
+          title: 'Verifikasi Member Toko',
+          subtitle:
+              '${store.pendingMemberApplications.length} pengajuan menunggu persetujuan',
+          icon: Icons.card_membership_rounded,
+          color: const Color(0xFF2563EB),
+          onTap: () => _openMemberReviewSheet(context, store),
         ),
       if (isAdmin)
         _MenuAction(
@@ -87,31 +118,6 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: Colors.red.shade700,
           onTap: () => _openPayablesSheet(context, store),
         ),
-      _MenuAction(
-        title: 'Pengajuan Member',
-        subtitle:
-            '${store.pendingMemberApplications.length} pengajuan menunggu persetujuan',
-        icon: Icons.card_membership_rounded,
-        color: const Color(0xFF2563EB),
-        onTap: () => _openMemberReviewSheet(context, store),
-      ),
-      if (isAdmin)
-        _MenuAction(
-          title: 'Pengajuan Reseller',
-          subtitle:
-              '${store.pendingResellerApplications.length} pengajuan menunggu persetujuan Admin',
-          icon: Icons.storefront_rounded,
-          color: Colors.amber.shade800,
-          onTap: () => _openResellerReviewSheet(context, store),
-        ),
-      _MenuAction(
-        title: 'Pesanan & Lacak Pengiriman',
-        subtitle:
-            '${store.orders.where((o) => o.normalizedStatus != 'SELESAI' && !o.isCancelled).length} pesanan aktif • Update status & resi',
-        icon: Icons.local_shipping_rounded,
-        color: Colors.indigo,
-        onTap: () => _openOrderManagerSheet(context, store),
-      ),
       _MenuAction(
         title: 'Label Harga & Barcode',
         subtitle: 'Lihat stiker harga untuk dipasang di rak toko',
@@ -191,6 +197,371 @@ class TransactionsMenuScreen extends StatelessWidget {
             color: Colors.grey.shade400,
           ),
           onTap: item.onTap,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAccountHubSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Kelola Akun & Verifikasi',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              leading: const Icon(Icons.manage_accounts_rounded, color: AppTheme.primaryRed),
+              title: const Text('Kelola Semua Akun (Admin)', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${store.users.length} akun terdaftar • Edit level, password, & hapus'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.pop(ctx);
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  builder: (_) => const AdminUserManagerSheet(),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.card_membership_rounded, color: Color(0xFF2563EB)),
+              title: const Text('Verifikasi Member', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${store.pendingMemberApplications.length} pengajuan menunggu'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openMemberReviewSheet(context, store);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.storefront_rounded, color: Colors.amber.shade800),
+              title: const Text('Verifikasi Reseller (Auto-Kasir)', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${store.pendingResellerApplications.length} pengajuan menunggu'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openResellerReviewSheet(context, store);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBlindCountShiftSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    final openingCtrl = TextEditingController(text: '0');
+    final countedCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    ShiftClosingRecord? result;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            14,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tutup Kasir (Blind Count)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  result == null
+                      ? 'Hitung uang fisik di laci lalu masukkan angkanya. Target kas sistem sengaja disembunyikan hingga Anda menekan tombol tutup shift.'
+                      : 'Rekonsiliasi shift ${result!.shiftNo} selesai & dicatat ke Jurnal Audit.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 14),
+                if (result == null) ...[
+                  TextField(
+                    key: const Key('shift_opening_cash_field'),
+                    controller: openingCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Modal Awal Uang Laci (Rp)',
+                      prefixText: 'Rp ',
+                      prefixIcon: Icon(Icons.savings_outlined, color: AppTheme.primaryRed),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('shift_counted_cash_field'),
+                    controller: countedCtrl,
+                    keyboardType: TextInputType.number,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Total Uang Tunai Fisik di Laci (Rp)',
+                      prefixText: 'Rp ',
+                      prefixIcon: Icon(Icons.payments_outlined, color: AppTheme.primaryRed),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan Shift (Opsional)',
+                      prefixIcon: Icon(Icons.notes_rounded, color: AppTheme.primaryRed),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    key: const Key('shift_close_submit_button'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    icon: const Icon(Icons.lock_clock_rounded),
+                    label: const Text('Hitung Selisih & Tutup Shift'),
+                    onPressed: () async {
+                      final openVal = double.tryParse(openingCtrl.text.trim()) ?? 0;
+                      final countVal = double.tryParse(countedCtrl.text.trim());
+                      if (countVal == null || countVal < 0) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Masukkan jumlah uang tunai fisik yang valid.'),
+                          ),
+                        );
+                        return;
+                      }
+                      final rec = await store.closeCashierShift(
+                        openingCash: openVal,
+                        countedCash: countVal,
+                        note: noteCtrl.text,
+                      );
+                      setSheetState(() => result = rec);
+                    },
+                  ),
+                ] else ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: result!.variance == 0
+                          ? const Color(0xFFECFDF5)
+                          : const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: result!.variance == 0
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFF59E0B),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          result!.variance == 0
+                              ? 'KLOP (Selisih Rp 0)'
+                              : result!.variance > 0
+                                  ? 'LEBIH +${AppFormatters.rupiah(result!.variance)}'
+                                  : 'KURANG -${AppFormatters.rupiah(result!.variance.abs())}',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            color: result!.variance == 0
+                                ? const Color(0xFF047857)
+                                : Colors.orange.shade900,
+                          ),
+                        ),
+                        const Divider(height: 16),
+                        Text(
+                          'Modal Awal       : ${AppFormatters.rupiah(result!.openingCash)}\n'
+                          'Penjualan Tunai  : ${AppFormatters.rupiah(result!.cashSales)}\n'
+                          'Transfer         : ${AppFormatters.rupiah(result!.transferSales)}\n'
+                          'Piutang / Kasbon : ${AppFormatters.rupiah(result!.receivableSales)}\n'
+                          'Target Kas Sistem: ${AppFormatters.rupiah(result!.expectedCash)}\n'
+                          'Hitung Fisik     : ${AppFormatters.rupiah(result!.countedCash)}\n'
+                          'Jumlah Transaksi : ${result!.transactionCount} nota',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Selesai'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCsvExportSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    final stamp =
+        '${DateTime.now().year}${DateTime.now().month.toString().padLeft(2, '0')}${DateTime.now().day.toString().padLeft(2, '0')}';
+
+    Future<void> runExport(String filename, String csv) async {
+      final res = await ExportService.saveTextFile(
+        filename: filename,
+        content: csv,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message)),
+        );
+      }
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Ekspor Laporan CSV / Excel',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              store.canViewCostAndMargin
+                  ? 'Format UTF-8 BOM siap buka langsung di Microsoft Excel / Google Sheets.'
+                  : 'Mode Kasir: kolom HPP/Modal & Profit otomatis disembunyikan (RBAC).',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              leading: const Icon(Icons.receipt_long_rounded, color: AppTheme.primaryRed),
+              title: const Text('Laporan Penjualan (.csv)', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${store.sales.length} nota (termasuk status VOID)'),
+              trailing: const Icon(Icons.download_rounded),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await runExport(
+                  'GSI_Penjualan_$stamp.csv',
+                  ExportService.buildSalesCsv(
+                    store.sales,
+                    includeCostAndProfit: store.canViewCostAndMargin,
+                  ),
+                );
+              },
+            ),
+            if (store.isAdmin)
+              ListTile(
+                leading: const Icon(Icons.menu_book_rounded, color: Colors.indigo),
+                title: const Text('Jurnal Audit Immutable (.csv)', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${store.auditJournal.length} entri jurnal debit/kredit'),
+                trailing: const Icon(Icons.download_rounded),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await runExport(
+                    'GSI_Jurnal_Audit_$stamp.csv',
+                    ExportService.buildAuditJournalCsv(store.auditJournal),
+                  );
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.point_of_sale_rounded, color: Color(0xFF059669)),
+              title: const Text('Rekap Tutup Kasir / Shift (.csv)', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${store.shiftClosings.length} catatan blind count'),
+              trailing: const Icon(Icons.download_rounded),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await runExport(
+                  'GSI_Tutup_Shift_$stamp.csv',
+                  ExportService.buildShiftClosingCsv(store.shiftClosings),
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.inventory_2_rounded, color: Colors.amber.shade800),
+              title: const Text('Daftar Stok & Harga Barang (.csv)', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${store.products.length} barang'),
+              trailing: const Icon(Icons.download_rounded),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await runExport(
+                  'GSI_Stok_Barang_$stamp.csv',
+                  ExportService.buildProductsCsv(
+                    store.products,
+                    includeCost: store.canViewCostAndMargin,
+                  ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );

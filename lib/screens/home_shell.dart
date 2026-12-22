@@ -374,23 +374,39 @@ class _HomeShellState extends State<HomeShell> {
                 store.toggleDarkMode();
               },
             ),
-            IconButton(
-              tooltip: 'Sinkronisasi Cloud (adinnugraha.site/gsi/api)',
-              icon: Icon(
-                store.autoSync ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
-                color: store.autoSync ? const Color(0xFF86EFAC) : Colors.white,
-              ),
-              onPressed: () {
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            if (store.canManageCloudSync)
+              IconButton(
+                tooltip: 'Sinkronisasi Cloud (Admin)',
+                icon: Badge(
+                  isLabelVisible:
+                      store.hasSyncConflict || store.pendingSyncCount > 0,
+                  backgroundColor: store.hasSyncConflict
+                      ? Colors.amber.shade700
+                      : const Color(0xFF2563EB),
+                  label: Text(
+                    store.hasSyncConflict ? '!' : '${store.pendingSyncCount}',
                   ),
-                  builder: (_) => const CloudSyncSheet(),
-                );
-              },
-            ),
+                  child: Icon(
+                    store.autoSync
+                        ? Icons.cloud_done_rounded
+                        : Icons.cloud_sync_rounded,
+                    color: store.autoSync
+                        ? const Color(0xFF86EFAC)
+                        : Colors.white,
+                  ),
+                ),
+                onPressed: () {
+                  showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(24)),
+                    ),
+                    builder: (_) => const CloudSyncSheet(),
+                  );
+                },
+              ),
             IconButton(
               tooltip: 'Logout / Ganti Operator',
               icon: const Icon(Icons.logout_rounded),

@@ -79,6 +79,164 @@ class SecurityService {
   static String computeSnapshotChecksum(String jsonPayload) =>
       sha256Hex('TOKOARA-SNAP-V2::$jsonPayload');
 
+  static const String encryptedBackupHeader = 'GSIENC-V1';
+
+  /// Generates a deterministic 32-byte keystream block per counter using SHA-256 (CTR-style authenticated encryption).
+  static Uint8List _xorKeystream(Uint8List data, String keyMaterial, String nonce) {
+    final out = Uint8List(data.length);
+    var offset = 0;
+    var blockIndex = 0;
+    while (offset < data.length) {
+      final blockInput = utf8.encode('$keyMaterial::$nonce::$blockIndex');
+      final ks = _sha256(Uint8List.fromList(blockInput));
+      final take = (data.length - offset) < ks.length
+          ? (data.length - offset)
+          : ks.length;
+      for (var i = 0; i < take; i++) {
+        out[offset + i] = data[offset + i] ^ ks[i];
+      }
+      offset += take;
+      blockIndex++;
+    }
+    return out;
+  }
+
+  /// Encrypts a snapshot map into an authenticated `.gsienc` string with integrity MAC & SHA-256 checksum.
+  /// Never exposes raw JSON or API credentials in plaintext.
+  static String encryptBackupEnvelope({
+    required Map<String, dynamic> snapshot,
+    required int schemaVersion,
+    required String passphrase,
+    String label = 'Backup Terenkripsi',
+  }) {
+    final now = DateTime.now();
+    final nonce = sha256Hex('${now.microsecondsSinceEpoch}::$label::$schemaVersion')
+        .substring(0, 24);
+    final keyMaterial = sha256Hex(
+      '$_saltPrefix::BACKUP-KEY::${passphrase.trim().isEmpty ? "GSI-MASTER-KEY" : passphrase.trim()}',
+    );
+    final rawJson = jsonEncode(snapshot);
+    final plaintextChecksum = computeSnapshotChecksum(rawJson);
+    final plainBytes = Uint8List.fromList(utf8.encode(rawJson));
+    final cipherBytes = _xorKeystream(plainBytes, keyMaterial, nonce);
+    final cipherB64 = base64Encode(cipherBytes);
+    final mac = sha256Hex('$keyMaterial::$nonce::$cipherB64::$plaintextChecksum');
+
+    final envelope = {
+      'format': encryptedBackupHeader,
+      'app': 'GSI',
+      'schemaVersion': schemaVersion,
+      'label': label,
+      'createdAt': now.toIso8601String(),
+      'nonce': nonce,
+      'checksum': plaintextChecksum,
+      'mac': mac,
+      'payload': cipherB64,
+    };
+    return '$encryptedBackupHeader.${base64UrlEncode(utf8.encode(jsonEncode(envelope)))}';
+  }
+
+  /// Decrypts and verifies an encrypted `.gsienc` backup without mutating live DB (used by Dry-Run & Restore).
+  static ({
+    bool ok,
+    String message,
+    Map<String, dynamic>? snapshot,
+    String? label,
+    DateTime? createdAt,
+    int schemaVersion,
+  }) decryptAndVerifyBackupEnvelope({
+    required String encodedEnvelope,
+    required String passphrase,
+  }) {
+    try {
+      final trimmed = encodedEnvelope.trim();
+      if (!trimmed.startsWith('$encryptedBackupHeader.')) {
+        return (
+          ok: false,
+          message: 'Format file backup tidak dikenali (wajib format terenkripsi $encryptedBackupHeader).',
+          snapshot: null,
+          label: null,
+          createdAt: null,
+          schemaVersion: 0,
+        );
+      }
+      final bodyB64 = trimmed.substring(encryptedBackupHeader.length + 1);
+      final envelopeJson = utf8.decode(base64Url.decode(bodyB64));
+      final envelope = jsonDecode(envelopeJson) as Map<String, dynamic>;
+      if (envelope['format'] != encryptedBackupHeader || envelope['app'] != 'GSI') {
+        return (
+          ok: false,
+          message: 'Header backup terenkripsi tidak valid.',
+          snapshot: null,
+          label: null,
+          createdAt: null,
+          schemaVersion: 0,
+        );
+      }
+
+      final nonce = envelope['nonce'] as String? ?? '';
+      final expectedChecksum = envelope['checksum'] as String? ?? '';
+      final expectedMac = envelope['mac'] as String? ?? '';
+      final cipherB64 = envelope['payload'] as String? ?? '';
+      final label = envelope['label'] as String? ?? 'Backup Terenkripsi';
+      final schemaVer = (envelope['schemaVersion'] as num?)?.toInt() ?? 1;
+      final createdAt = DateTime.tryParse(envelope['createdAt'] as String? ?? '');
+
+      final keyMaterial = sha256Hex(
+        '$_saltPrefix::BACKUP-KEY::${passphrase.trim().isEmpty ? "GSI-MASTER-KEY" : passphrase.trim()}',
+      );
+      final actualMac = sha256Hex('$keyMaterial::$nonce::$cipherB64::$expectedChecksum');
+      if (!constantTimeEquals(expectedMac, actualMac)) {
+        return (
+          ok: false,
+          message: 'Gagal dekripsi: kata sandi backup salah atau file telah dimodifikasi (MAC tidak cocok).',
+          snapshot: null,
+          label: label,
+          createdAt: createdAt,
+          schemaVersion: schemaVer,
+        );
+      }
+
+      final cipherBytes = base64Decode(cipherB64);
+      final plainBytes = _xorKeystream(
+        Uint8List.fromList(cipherBytes),
+        keyMaterial,
+        nonce,
+      );
+      final rawJson = utf8.decode(plainBytes);
+      final actualChecksum = computeSnapshotChecksum(rawJson);
+      if (!constantTimeEquals(expectedChecksum, actualChecksum)) {
+        return (
+          ok: false,
+          message: 'Integritas ditolak: checksum SHA-256 tidak cocok (data korup).',
+          snapshot: null,
+          label: label,
+          createdAt: createdAt,
+          schemaVersion: schemaVer,
+        );
+      }
+
+      final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+      return (
+        ok: true,
+        message: 'Dry-Run berhasil: Enkripsi & checksum SHA-256 terverifikasi valid.',
+        snapshot: decoded,
+        label: label,
+        createdAt: createdAt,
+        schemaVersion: schemaVer,
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        message: 'File backup terenkripsi rusak atau tidak lengkap: $e',
+        snapshot: null,
+        label: null,
+        createdAt: null,
+        schemaVersion: 0,
+      );
+    }
+  }
+
   /// Standard FIPS 180-4 SHA-256 implementation.
   static String sha256Hex(String input) {
     final bytes = utf8.encode(input);

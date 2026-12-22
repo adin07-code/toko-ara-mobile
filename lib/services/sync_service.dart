@@ -5,11 +5,15 @@ class SyncResult {
   final bool success;
   final String message;
   final Map<String, dynamic>? payload;
+  final bool hasConflict;
+  final int? remoteRevision;
 
   const SyncResult({
     required this.success,
     required this.message,
     this.payload,
+    this.hasConflict = false,
+    this.remoteRevision,
   });
 }
 
@@ -24,10 +28,16 @@ class SyncService {
     return trimmed.endsWith('/') ? trimmed.substring(0, trimmed.length - 1) : trimmed;
   }
 
-  static Map<String, String> _headers(String apiKey) => {
+  static Map<String, String> _headers(
+    String apiKey, {
+    String? idempotencyKey,
+  }) =>
+      {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'X-API-Key': apiKey.trim(),
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'X-Idempotency-Key': idempotencyKey,
       };
 
   static Future<SyncResult> testConnection({
@@ -63,15 +73,21 @@ class SyncService {
     required String apiKey,
     required String branchCode,
     required Map<String, dynamic> snapshot,
+    required String idempotencyKey,
+    required int clientRevision,
+    required String deviceId,
   }) async {
     try {
       final uri = Uri.parse('${_normalizeBase(baseUrl)}/index.php?action=sync_push');
       final res = await http
           .post(
             uri,
-            headers: _headers(apiKey),
+            headers: _headers(apiKey, idempotencyKey: idempotencyKey),
             body: jsonEncode({
               'branch_code': branchCode,
+              'idempotency_key': idempotencyKey,
+              'client_revision': clientRevision,
+              'device_id': deviceId,
               'snapshot': snapshot,
               'client_updated_at': DateTime.now().toIso8601String(),
             }),
@@ -84,21 +100,31 @@ class SyncService {
             success: true,
             message: json['message'] as String? ?? 'Data berhasil diunggah ke Hostinger',
             payload: json,
+            remoteRevision: (json['revision'] as num?)?.toInt() ?? clientRevision,
           );
         }
         return SyncResult(
           success: false,
           message: json['error'] as String? ?? 'Gagal menyimpan ke server',
+          hasConflict: json['conflict'] == true,
+          remoteRevision: (json['remote_revision'] as num?)?.toInt(),
+        );
+      }
+      if (res.statusCode == 409) {
+        return const SyncResult(
+          success: false,
+          message: 'Konflik revisi terdeteksi di server (HTTP 409). Silakan tarik & gabungkan data.',
+          hasConflict: true,
         );
       }
       return SyncResult(
         success: false,
-        message: 'Upload gagal (HTTP ${res.statusCode})',
+        message: 'Upload gagal (HTTP ${res.statusCode}) — masuk antrean retry otomatis',
       );
     } catch (e) {
       return SyncResult(
         success: false,
-        message: 'Gagal mengunggah (cek koneksi/server): $e',
+        message: 'Offline / koneksi terputus (masuk antrean retry): $e',
       );
     }
   }
@@ -113,10 +139,13 @@ class SyncService {
       if (res.statusCode == 200) {
         final json = jsonDecode(res.body) as Map<String, dynamic>;
         if (json['ok'] == true && json['snapshot'] is Map<String, dynamic>) {
+          final snap = json['snapshot'] as Map<String, dynamic>;
+          final remoteRev = (snap['syncRevision'] as num?)?.toInt() ?? 0;
           return SyncResult(
             success: true,
-            message: 'Data terbaru berhasil diunduh dari Hostinger',
-            payload: json['snapshot'] as Map<String, dynamic>,
+            message: 'Data terbaru berhasil diunduh dari Hostinger (Rev #$remoteRev)',
+            payload: snap,
+            remoteRevision: remoteRev,
           );
         }
         return SyncResult(

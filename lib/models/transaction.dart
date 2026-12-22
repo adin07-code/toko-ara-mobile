@@ -101,6 +101,12 @@ class SaleTransaction {
   final double changeAmount;
   final double totalCost;
   final List<CartItem> items;
+  final bool isVoided;
+  final String voidReason;
+  final String voidedBy;
+  final DateTime? voidedAt;
+  final String idempotencyKey;
+  final String? sourceOrderId;
 
   const SaleTransaction({
     required this.id,
@@ -118,10 +124,47 @@ class SaleTransaction {
     required this.changeAmount,
     required this.totalCost,
     required this.items,
+    this.isVoided = false,
+    this.voidReason = '',
+    this.voidedBy = '',
+    this.voidedAt,
+    this.idempotencyKey = '',
+    this.sourceOrderId,
   });
 
-  double get profit => total - totalCost;
-  double get remainingDebt => total > paidAmount ? total - paidAmount : 0;
+  double get profit => isVoided ? 0 : (total - totalCost);
+  double get remainingDebt =>
+      isVoided ? 0 : (total > paidAmount ? total - paidAmount : 0);
+
+  SaleTransaction copyWith({
+    bool? isVoided,
+    String? voidReason,
+    String? voidedBy,
+    DateTime? voidedAt,
+  }) =>
+      SaleTransaction(
+        id: id,
+        invoiceNo: invoiceNo,
+        date: date,
+        cabang: cabang,
+        operatorName: operatorName,
+        salesName: salesName,
+        customerId: customerId,
+        customerName: customerName,
+        priceTier: priceTier,
+        paymentMethod: paymentMethod,
+        total: total,
+        paidAmount: paidAmount,
+        changeAmount: changeAmount,
+        totalCost: totalCost,
+        items: items,
+        isVoided: isVoided ?? this.isVoided,
+        voidReason: voidReason ?? this.voidReason,
+        voidedBy: voidedBy ?? this.voidedBy,
+        voidedAt: voidedAt ?? this.voidedAt,
+        idempotencyKey: idempotencyKey,
+        sourceOrderId: sourceOrderId,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -139,6 +182,12 @@ class SaleTransaction {
         'changeAmount': changeAmount,
         'totalCost': totalCost,
         'items': items.map((e) => e.toJson()).toList(),
+        'isVoided': isVoided,
+        'voidReason': voidReason,
+        'voidedBy': voidedBy,
+        'voidedAt': voidedAt?.toIso8601String(),
+        'idempotencyKey': idempotencyKey,
+        'sourceOrderId': sourceOrderId,
       };
 
   factory SaleTransaction.fromJson(Map<String, dynamic> json) => SaleTransaction(
@@ -159,6 +208,14 @@ class SaleTransaction {
         items: (json['items'] as List<dynamic>)
             .map((e) => CartItem.fromJson(e as Map<String, dynamic>))
             .toList(),
+        isVoided: json['isVoided'] as bool? ?? false,
+        voidReason: json['voidReason'] as String? ?? '',
+        voidedBy: json['voidedBy'] as String? ?? '',
+        voidedAt: json['voidedAt'] != null
+            ? DateTime.tryParse(json['voidedAt'] as String)
+            : null,
+        idempotencyKey: json['idempotencyKey'] as String? ?? '',
+        sourceOrderId: json['sourceOrderId'] as String?,
       );
 }
 
@@ -481,6 +538,7 @@ class CustomerOrder {
   final String recipientPhone;
   final String estimatedDelivery;
   final List<OrderTrackingEvent> trackingHistory;
+  final bool stockDeducted;
 
   const CustomerOrder({
     required this.id,
@@ -497,6 +555,7 @@ class CustomerOrder {
     this.recipientPhone = '-',
     this.estimatedDelivery = 'Estimasi 1-2 hari kerja',
     this.trackingHistory = const [],
+    this.stockDeducted = false,
   });
 
   double get total => items.fold(0, (sum, i) => sum + i.subtotal);
@@ -541,6 +600,7 @@ class CustomerOrder {
     String? recipientPhone,
     String? estimatedDelivery,
     List<OrderTrackingEvent>? trackingHistory,
+    bool? stockDeducted,
   }) =>
       CustomerOrder(
         id: id,
@@ -557,6 +617,7 @@ class CustomerOrder {
         recipientPhone: recipientPhone ?? this.recipientPhone,
         estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
         trackingHistory: trackingHistory ?? this.trackingHistory,
+        stockDeducted: stockDeducted ?? this.stockDeducted,
       );
 
   Map<String, dynamic> toJson() => {
@@ -574,6 +635,7 @@ class CustomerOrder {
         'recipientPhone': recipientPhone,
         'estimatedDelivery': estimatedDelivery,
         'trackingHistory': trackingHistory.map((e) => e.toJson()).toList(),
+        'stockDeducted': stockDeducted,
       };
 
   factory CustomerOrder.fromJson(Map<String, dynamic> json) {
@@ -612,6 +674,236 @@ class CustomerOrder {
                 timestamp: parsedDate,
               ),
             ],
+      stockDeducted: json['stockDeducted'] as bool? ?? false,
     );
   }
+}
+
+/// Jurnal Akuntansi & Audit Immutable (append-only, tidak pernah dihapus keras).
+class AuditJournalEntry {
+  final String id;
+  final String journalNo;
+  final DateTime timestamp;
+  final String actor;
+  final String role;
+  final String type; // SALE, VOID_SALE, PURCHASE, RETURN, DEBT_PAYMENT, SHIFT_CLOSE, STOCK_OPNAME
+  final String refNo;
+  final String debitAccount;
+  final String creditAccount;
+  final double amount;
+  final String note;
+  final bool isReversal;
+  final String reversedRefNo;
+
+  const AuditJournalEntry({
+    required this.id,
+    required this.journalNo,
+    required this.timestamp,
+    required this.actor,
+    required this.role,
+    required this.type,
+    required this.refNo,
+    required this.debitAccount,
+    required this.creditAccount,
+    required this.amount,
+    required this.note,
+    this.isReversal = false,
+    this.reversedRefNo = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'journalNo': journalNo,
+        'timestamp': timestamp.toIso8601String(),
+        'actor': actor,
+        'role': role,
+        'type': type,
+        'refNo': refNo,
+        'debitAccount': debitAccount,
+        'creditAccount': creditAccount,
+        'amount': amount,
+        'note': note,
+        'isReversal': isReversal,
+        'reversedRefNo': reversedRefNo,
+      };
+
+  factory AuditJournalEntry.fromJson(Map<String, dynamic> json) =>
+      AuditJournalEntry(
+        id: json['id'] as String? ?? 'jrn-0',
+        journalNo: json['journalNo'] as String? ?? 'JRN-0000',
+        timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ??
+            DateTime.now(),
+        actor: json['actor'] as String? ?? 'SYSTEM',
+        role: json['role'] as String? ?? 'ADMIN',
+        type: json['type'] as String? ?? 'SALE',
+        refNo: json['refNo'] as String? ?? '-',
+        debitAccount: json['debitAccount'] as String? ?? '1-1100 Kas',
+        creditAccount: json['creditAccount'] as String? ?? '4-1000 Penjualan',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        note: json['note'] as String? ?? '',
+        isReversal: json['isReversal'] as bool? ?? false,
+        reversedRefNo: json['reversedRefNo'] as String? ?? '',
+      );
+}
+
+/// Rekonsiliasi Tutup Kasir (Blind Count) per Shift.
+class ShiftClosingRecord {
+  final String id;
+  final String shiftNo;
+  final DateTime closedAt;
+  final String cabang;
+  final String cashierName;
+  final double openingCash;
+  final double cashSales;
+  final double transferSales;
+  final double receivableSales;
+  final double expectedCash;
+  final double countedCash;
+  final int transactionCount;
+  final String note;
+
+  const ShiftClosingRecord({
+    required this.id,
+    required this.shiftNo,
+    required this.closedAt,
+    required this.cabang,
+    required this.cashierName,
+    required this.openingCash,
+    required this.cashSales,
+    required this.transferSales,
+    required this.receivableSales,
+    required this.expectedCash,
+    required this.countedCash,
+    required this.transactionCount,
+    this.note = '',
+  });
+
+  double get variance => countedCash - expectedCash;
+  double get totalSales => cashSales + transferSales + receivableSales;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'shiftNo': shiftNo,
+        'closedAt': closedAt.toIso8601String(),
+        'cabang': cabang,
+        'cashierName': cashierName,
+        'openingCash': openingCash,
+        'cashSales': cashSales,
+        'transferSales': transferSales,
+        'receivableSales': receivableSales,
+        'expectedCash': expectedCash,
+        'countedCash': countedCash,
+        'transactionCount': transactionCount,
+        'note': note,
+      };
+
+  factory ShiftClosingRecord.fromJson(Map<String, dynamic> json) =>
+      ShiftClosingRecord(
+        id: json['id'] as String? ?? 'shf-0',
+        shiftNo: json['shiftNo'] as String? ?? 'SHF-0000',
+        closedAt: DateTime.tryParse(json['closedAt'] as String? ?? '') ??
+            DateTime.now(),
+        cabang: json['cabang'] as String? ?? 'GSI PUSAT',
+        cashierName: json['cashierName'] as String? ?? 'KASIR',
+        openingCash: (json['openingCash'] as num?)?.toDouble() ?? 0,
+        cashSales: (json['cashSales'] as num?)?.toDouble() ?? 0,
+        transferSales: (json['transferSales'] as num?)?.toDouble() ?? 0,
+        receivableSales: (json['receivableSales'] as num?)?.toDouble() ?? 0,
+        expectedCash: (json['expectedCash'] as num?)?.toDouble() ?? 0,
+        countedCash: (json['countedCash'] as num?)?.toDouble() ?? 0,
+        transactionCount: (json['transactionCount'] as num?)?.toInt() ?? 0,
+        note: json['note'] as String? ?? '',
+      );
+}
+
+/// Item Antrean Sinkronisasi dengan Idempotency Key & Retry Count.
+class SyncQueueItem {
+  final String idempotencyKey;
+  final String action;
+  final String summary;
+  final DateTime createdAt;
+  final int retryCount;
+  final String status; // PENDING, SYNCED, FAILED
+  final String lastError;
+
+  const SyncQueueItem({
+    required this.idempotencyKey,
+    required this.action,
+    required this.summary,
+    required this.createdAt,
+    this.retryCount = 0,
+    this.status = 'PENDING',
+    this.lastError = '',
+  });
+
+  SyncQueueItem copyWith({
+    int? retryCount,
+    String? status,
+    String? lastError,
+  }) =>
+      SyncQueueItem(
+        idempotencyKey: idempotencyKey,
+        action: action,
+        summary: summary,
+        createdAt: createdAt,
+        retryCount: retryCount ?? this.retryCount,
+        status: status ?? this.status,
+        lastError: lastError ?? this.lastError,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'idempotencyKey': idempotencyKey,
+        'action': action,
+        'summary': summary,
+        'createdAt': createdAt.toIso8601String(),
+        'retryCount': retryCount,
+        'status': status,
+        'lastError': lastError,
+      };
+
+  factory SyncQueueItem.fromJson(Map<String, dynamic> json) => SyncQueueItem(
+        idempotencyKey: json['idempotencyKey'] as String? ?? 'idem-0',
+        action: json['action'] as String? ?? 'SYNC_PUSH',
+        summary: json['summary'] as String? ?? 'Sinkronisasi data',
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+            DateTime.now(),
+        retryCount: (json['retryCount'] as num?)?.toInt() ?? 0,
+        status: json['status'] as String? ?? 'PENDING',
+        lastError: json['lastError'] as String? ?? '',
+      );
+}
+
+/// Slot Auto-Backup Terenkripsi Terjadwal.
+class ScheduledBackupSlot {
+  final String id;
+  final String label;
+  final DateTime createdAt;
+  final String encryptedPayload;
+  final int itemCountSummary;
+
+  const ScheduledBackupSlot({
+    required this.id,
+    required this.label,
+    required this.createdAt,
+    required this.encryptedPayload,
+    required this.itemCountSummary,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'createdAt': createdAt.toIso8601String(),
+        'encryptedPayload': encryptedPayload,
+        'itemCountSummary': itemCountSummary,
+      };
+
+  factory ScheduledBackupSlot.fromJson(Map<String, dynamic> json) =>
+      ScheduledBackupSlot(
+        id: json['id'] as String? ?? 'bkp-0',
+        label: json['label'] as String? ?? 'Auto-Backup Terjadwal',
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+            DateTime.now(),
+        encryptedPayload: json['encryptedPayload'] as String? ?? '',
+        itemCountSummary: (json['itemCountSummary'] as num?)?.toInt() ?? 0,
+      );
 }
