@@ -119,10 +119,22 @@ void main() {
     final store = StoreProvider();
     await store.init();
 
-    // 0. Fresh database is 100% empty except for single Master Admin account!
-    expect(store.users.length, 1);
-    expect(store.users.first.username, 'admin');
-    expect(store.users.first.isAdmin, isTrue);
+    // 0. Fresh DB has 1 dummy account for every category (Admin, Kasir Reseller, 5 Member Tiers, Pelanggan Biasa)
+    // and all transactional/master tables stay cleanly empty!
+    final usernames = store.users.map((x) => x.username).toSet();
+    expect(
+      usernames,
+      equals({
+        'admin',
+        'reseller',
+        'member',
+        'bronze',
+        'silver',
+        'gold',
+        'platinum',
+        'pembeli',
+      }),
+    );
     expect(store.products, isEmpty);
     expect(store.customers, isEmpty);
     expect(store.suppliers, isEmpty);
@@ -225,8 +237,8 @@ void main() {
     expect(store.users.any((x) => x.id == budiId), isFalse);
   });
 
-  test('Schema v5 migration wipes ALL old demo data and leaves ONLY Admin Master', () async {
-    final oldSnapshot = {
+  test('Schema v5->v6 migration adds 1 dummy per category while preserving products, and v4 wipes old demo DB', () async {
+    final oldV4Snapshot = {
       'schemaVersion': 4,
       'users': [
         {
@@ -259,7 +271,7 @@ void main() {
         },
       ],
     };
-    final raw = jsonEncode(oldSnapshot);
+    final raw = jsonEncode(oldV4Snapshot);
     SharedPreferences.setMockInitialValues({
       'toko_ara_mobile_state_v1': raw,
       'toko_ara_mobile_state_checksum_v1': SecurityService.computeSnapshotChecksum(raw),
@@ -267,13 +279,24 @@ void main() {
 
     final store = StoreProvider();
     await store.init();
-    expect(store.users.length, 1);
-    expect(store.users.first.username, 'admin');
+    expect(store.users.length, 8);
+    expect(store.users.any((u) => u.username == 'userlama'), isFalse);
+    expect(store.users.any((u) => u.username == 'reseller' && u.isKasir), isTrue);
+    expect(store.users.any((u) => u.username == 'platinum' && u.memberTier == MemberTier.platinum), isTrue);
+    expect(store.users.any((u) => u.username == 'pembeli' && !u.isMember), isTrue);
     expect(store.products, isEmpty);
     expect(store.customers, isEmpty);
     expect(store.suppliers, isEmpty);
     expect(store.sales, isEmpty);
     expect(store.orders, isEmpty);
+
+    // If admin deletes a dummy account on v6, it stays deleted after reload!
+    expect(await store.login(username: 'admin', password: 'admin'), isTrue);
+    final pembeliId = store.users.firstWhere((u) => u.username == 'pembeli').id;
+    await store.deleteUser(pembeliId);
+    final reloaded = StoreProvider();
+    await reloaded.init();
+    expect(reloaded.users.any((u) => u.username == 'pembeli'), isFalse);
   });
 
   test('Security, SHA-256 hashing, brute-force lockout, backup/restore & DB persistence', () async {

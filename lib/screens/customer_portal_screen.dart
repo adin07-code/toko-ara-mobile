@@ -1356,7 +1356,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   }
 
   Widget _buildOrdersTab(StoreProvider store) {
-    final custId = store.activeCustomer.id;
+    final custId = store.currentUser?.linkedCustomerId ??
+        store.currentUser?.id ??
+        store.activeCustomer.id;
     final myOrders =
         store.orders.where((o) => o.customerId == custId).toList();
 

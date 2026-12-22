@@ -49,7 +49,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _sessionUserKey = 'toko_ara_logged_user_v1';
   static const String _themeModeKey = 'toko_ara_dark_mode_v1';
   static const String _screenShieldKey = 'toko_ara_screen_shield_v1';
-  static const int currentSchemaVersion = 5;
+  static const int currentSchemaVersion = 6;
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -496,25 +496,35 @@ class StoreProvider extends ChangeNotifier {
   void _applySnapshotMap(Map<String, dynamic> data) {
     final loadedSchema = (data['schemaVersion'] as num?)?.toInt() ?? 1;
 
-    // Migrasi v5: bersihkan seluruh database demo lama, sisakan HANYA akun admin (master)
+    // Migrasi v5/v6: bersihkan database demo lama, sisakan Admin + 1 akun dummy per kategori
     if (loadedSchema < 5) {
       final oldUsers = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
       final existingAdmin = oldUsers.where(
         (u) => u.id == 'usr-admin' || u.username.toLowerCase() == 'admin',
       );
       _branches = List.of(SeedData.branches());
-      _users = existingAdmin.isNotEmpty
-          ? [existingAdmin.first.copyWith(defaultBranch: 'GSI PUSAT', storeName: 'GSI PUSAT')]
-          : List.of(SeedData.users());
+      _users = List.of(SeedData.users());
+      if (existingAdmin.isNotEmpty) {
+        final adminIdx = _users.indexWhere((u) => u.username.toLowerCase() == 'admin');
+        final preserved = existingAdmin.first.copyWith(
+          defaultBranch: 'GSI PUSAT',
+          storeName: 'GSI PUSAT',
+        );
+        if (adminIdx != -1) {
+          _users[adminIdx] = preserved;
+        } else {
+          _users.insert(0, preserved);
+        }
+      }
       _migrateUserPasswordsToSha256();
       _attendance = [];
       _securityLogs = [
         SecurityLogEntry(
-          id: 'sec-clean-v5',
+          id: 'sec-clean-v6',
           timestamp: DateTime.now(),
           event: 'DB_CLEAN_INIT',
           actor: 'SYSTEM',
-          detail: 'Database dibersihkan (v$currentSchemaVersion) — hanya menyisakan akun Admin (Master)',
+          detail: 'Database siap (v$currentSchemaVersion) dengan akun Admin & 1 akun dummy per kategori',
         ),
       ];
       _products = [];
@@ -544,12 +554,21 @@ class StoreProvider extends ChangeNotifier {
     }
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
-    for (final seedUser in SeedData.users()) {
-      final exists = _users.any(
-        (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
-      );
-      if (!exists) {
-        _users.add(seedUser);
+    if (loadedSchema < 6) {
+      // Tambahkan 1 akun dummy per kategori satu kali saat migrasi dari v5 -> v6
+      for (final seedUser in SeedData.users()) {
+        final exists = _users.any(
+          (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
+        );
+        if (!exists) {
+          _users.add(seedUser);
+        }
+      }
+    } else {
+      // Pada skema >= 6, pastikan minimal akun master admin selalu tersedia (akun dummy yang dihapus admin tidak muncul lagi)
+      final hasAdmin = _users.any((u) => u.username.toLowerCase() == 'admin');
+      if (!hasAdmin) {
+        _users.insert(0, SeedData.users().first);
       }
     }
     _migrateUserPasswordsToSha256();
@@ -1530,12 +1549,14 @@ class StoreProvider extends ChangeNotifier {
     final customer = activeCustomer;
     final orderItems = List<CartItem>.from(_cart);
     final orderTotal = orderItems.fold<double>(0, (sum, i) => sum + i.subtotal);
+    final orderCustomerId =
+        _currentUser?.linkedCustomerId ?? _currentUser?.id ?? customer.id;
     final order = CustomerOrder(
       id: 'ord-${now.millisecondsSinceEpoch}',
       orderNo: AppFormatters.generateInvoice('ORD'),
       date: now,
       cabang: _selectedBranchCode,
-      customerId: customer.id,
+      customerId: orderCustomerId,
       customerName:
           '${_currentUser?.fullName ?? customer.nama} ($activePriceLabel)',
       status: 'PENDING',
