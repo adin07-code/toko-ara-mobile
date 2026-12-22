@@ -539,6 +539,13 @@ class CustomerOrder {
   final String estimatedDelivery;
   final List<OrderTrackingEvent> trackingHistory;
   final bool stockDeducted;
+  final String paymentMethod; // TUNAI, TRANSFER, COD, TEMPO_B2B
+  final double codAmount;
+  final bool codCollected;
+  final bool codSettled;
+  final String proofRecipientName;
+  final String proofPhotoNote;
+  final String deliveryIssueReason;
 
   const CustomerOrder({
     required this.id,
@@ -556,6 +563,13 @@ class CustomerOrder {
     this.estimatedDelivery = 'Estimasi 1-2 hari kerja',
     this.trackingHistory = const [],
     this.stockDeducted = false,
+    this.paymentMethod = 'TUNAI',
+    this.codAmount = 0,
+    this.codCollected = false,
+    this.codSettled = false,
+    this.proofRecipientName = '',
+    this.proofPhotoNote = '',
+    this.deliveryIssueReason = '',
   });
 
   double get total => items.fold(0, (sum, i) => sum + i.subtotal);
@@ -563,9 +577,13 @@ class CustomerOrder {
   String get normalizedStatus => status == 'DIPROSES' ? 'DIKEMAS' : status;
 
   bool get isCancelled => normalizedStatus == 'DIBATALKAN';
+  bool get isFailedDelivery => normalizedStatus == 'GAGAL_KIRIM';
+  bool get isFieldReturned => normalizedStatus == 'RETUR_LAPANGAN';
+  bool get isCod => paymentMethod == 'COD';
 
   int get stageIndex {
-    if (isCancelled) return -1;
+    if (isCancelled || isFieldReturned) return -1;
+    if (isFailedDelivery) return 2;
     final idx = stageOrder.indexOf(normalizedStatus);
     return idx == -1 ? 0 : idx;
   }
@@ -582,6 +600,10 @@ class CustomerOrder {
         return 'Tiba di Tujuan';
       case 'SELESAI':
         return 'Pesanan Selesai';
+      case 'GAGAL_KIRIM':
+        return 'Gagal Kirim';
+      case 'RETUR_LAPANGAN':
+        return 'Retur Lapangan';
       case 'DIBATALKAN':
         return 'Dibatalkan';
       default:
@@ -601,6 +623,13 @@ class CustomerOrder {
     String? estimatedDelivery,
     List<OrderTrackingEvent>? trackingHistory,
     bool? stockDeducted,
+    String? paymentMethod,
+    double? codAmount,
+    bool? codCollected,
+    bool? codSettled,
+    String? proofRecipientName,
+    String? proofPhotoNote,
+    String? deliveryIssueReason,
   }) =>
       CustomerOrder(
         id: id,
@@ -618,6 +647,13 @@ class CustomerOrder {
         estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
         trackingHistory: trackingHistory ?? this.trackingHistory,
         stockDeducted: stockDeducted ?? this.stockDeducted,
+        paymentMethod: paymentMethod ?? this.paymentMethod,
+        codAmount: codAmount ?? this.codAmount,
+        codCollected: codCollected ?? this.codCollected,
+        codSettled: codSettled ?? this.codSettled,
+        proofRecipientName: proofRecipientName ?? this.proofRecipientName,
+        proofPhotoNote: proofPhotoNote ?? this.proofPhotoNote,
+        deliveryIssueReason: deliveryIssueReason ?? this.deliveryIssueReason,
       );
 
   Map<String, dynamic> toJson() => {
@@ -636,6 +672,13 @@ class CustomerOrder {
         'estimatedDelivery': estimatedDelivery,
         'trackingHistory': trackingHistory.map((e) => e.toJson()).toList(),
         'stockDeducted': stockDeducted,
+        'paymentMethod': paymentMethod,
+        'codAmount': codAmount,
+        'codCollected': codCollected,
+        'codSettled': codSettled,
+        'proofRecipientName': proofRecipientName,
+        'proofPhotoNote': proofPhotoNote,
+        'deliveryIssueReason': deliveryIssueReason,
       };
 
   factory CustomerOrder.fromJson(Map<String, dynamic> json) {
@@ -675,6 +718,13 @@ class CustomerOrder {
               ),
             ],
       stockDeducted: json['stockDeducted'] as bool? ?? false,
+      paymentMethod: json['paymentMethod'] as String? ?? 'TUNAI',
+      codAmount: (json['codAmount'] as num?)?.toDouble() ?? 0,
+      codCollected: json['codCollected'] as bool? ?? false,
+      codSettled: json['codSettled'] as bool? ?? false,
+      proofRecipientName: json['proofRecipientName'] as String? ?? '',
+      proofPhotoNote: json['proofPhotoNote'] as String? ?? '',
+      deliveryIssueReason: json['deliveryIssueReason'] as String? ?? '',
     );
   }
 }
@@ -905,5 +955,152 @@ class ScheduledBackupSlot {
             DateTime.now(),
         encryptedPayload: json['encryptedPayload'] as String? ?? '',
         itemCountSummary: (json['itemCountSummary'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Alur Request Approval Berjenjang dari Kasir ke Admin (Void Nota & Diskon > Batas Kasir).
+class ApprovalRequest {
+  final String id;
+  final String requestNo;
+  final String type; // VOID_SALE, DISCOUNT_OVERRIDE
+  final String status; // PENDING, APPROVED, REJECTED
+  final String requestedBy;
+  final DateTime requestedAt;
+  final String targetId;
+  final String targetRefNo;
+  final double requestedValue; // nominal nota atau persentase diskon diminta
+  final String reason;
+  final String reviewedBy;
+  final DateTime? reviewedAt;
+  final String reviewNote;
+
+  const ApprovalRequest({
+    required this.id,
+    required this.requestNo,
+    required this.type,
+    required this.status,
+    required this.requestedBy,
+    required this.requestedAt,
+    required this.targetId,
+    required this.targetRefNo,
+    required this.requestedValue,
+    required this.reason,
+    this.reviewedBy = '',
+    this.reviewedAt,
+    this.reviewNote = '',
+  });
+
+  ApprovalRequest copyWith({
+    String? status,
+    String? reviewedBy,
+    DateTime? reviewedAt,
+    String? reviewNote,
+  }) =>
+      ApprovalRequest(
+        id: id,
+        requestNo: requestNo,
+        type: type,
+        status: status ?? this.status,
+        requestedBy: requestedBy,
+        requestedAt: requestedAt,
+        targetId: targetId,
+        targetRefNo: targetRefNo,
+        requestedValue: requestedValue,
+        reason: reason,
+        reviewedBy: reviewedBy ?? this.reviewedBy,
+        reviewedAt: reviewedAt ?? this.reviewedAt,
+        reviewNote: reviewNote ?? this.reviewNote,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'requestNo': requestNo,
+        'type': type,
+        'status': status,
+        'requestedBy': requestedBy,
+        'requestedAt': requestedAt.toIso8601String(),
+        'targetId': targetId,
+        'targetRefNo': targetRefNo,
+        'requestedValue': requestedValue,
+        'reason': reason,
+        'reviewedBy': reviewedBy,
+        'reviewedAt': reviewedAt?.toIso8601String(),
+        'reviewNote': reviewNote,
+      };
+
+  factory ApprovalRequest.fromJson(Map<String, dynamic> json) =>
+      ApprovalRequest(
+        id: json['id'] as String? ?? 'apr-0',
+        requestNo: json['requestNo'] as String? ?? 'APR-0000',
+        type: json['type'] as String? ?? 'VOID_SALE',
+        status: json['status'] as String? ?? 'PENDING',
+        requestedBy: json['requestedBy'] as String? ?? 'KASIR',
+        requestedAt: DateTime.tryParse(json['requestedAt'] as String? ?? '') ??
+            DateTime.now(),
+        targetId: json['targetId'] as String? ?? '',
+        targetRefNo: json['targetRefNo'] as String? ?? '-',
+        requestedValue: (json['requestedValue'] as num?)?.toDouble() ?? 0,
+        reason: json['reason'] as String? ?? '',
+        reviewedBy: json['reviewedBy'] as String? ?? '',
+        reviewedAt: json['reviewedAt'] != null
+            ? DateTime.tryParse(json['reviewedAt'] as String)
+            : null,
+        reviewNote: json['reviewNote'] as String? ?? '',
+      );
+}
+
+/// Rekonsiliasi Setoran COD Kurir Terpisah dari Laci Kasir (Blind Count Setoran COD).
+class CourierSettlementRecord {
+  final String id;
+  final String settlementNo;
+  final DateTime settledAt;
+  final String courierName;
+  final List<String> orderNos;
+  final double expectedCod;
+  final double depositedCod;
+  final String receivedBy;
+  final String note;
+
+  const CourierSettlementRecord({
+    required this.id,
+    required this.settlementNo,
+    required this.settledAt,
+    required this.courierName,
+    required this.orderNos,
+    required this.expectedCod,
+    required this.depositedCod,
+    required this.receivedBy,
+    this.note = '',
+  });
+
+  double get variance => depositedCod - expectedCod;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'settlementNo': settlementNo,
+        'settledAt': settledAt.toIso8601String(),
+        'courierName': courierName,
+        'orderNos': orderNos,
+        'expectedCod': expectedCod,
+        'depositedCod': depositedCod,
+        'receivedBy': receivedBy,
+        'note': note,
+      };
+
+  factory CourierSettlementRecord.fromJson(Map<String, dynamic> json) =>
+      CourierSettlementRecord(
+        id: json['id'] as String? ?? 'cod-0',
+        settlementNo: json['settlementNo'] as String? ?? 'COD-0000',
+        settledAt: DateTime.tryParse(json['settledAt'] as String? ?? '') ??
+            DateTime.now(),
+        courierName: json['courierName'] as String? ?? 'KURIR',
+        orderNos: (json['orderNos'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        expectedCod: (json['expectedCod'] as num?)?.toDouble() ?? 0,
+        depositedCod: (json['depositedCod'] as num?)?.toDouble() ?? 0,
+        receivedBy: json['receivedBy'] as String? ?? 'ADMIN',
+        note: json['note'] as String? ?? '',
       );
 }

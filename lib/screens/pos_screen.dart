@@ -411,77 +411,158 @@ class _PosScreenState extends State<PosScreen> {
     final discCtrl = TextEditingController(
       text: item.discountPercent.toStringAsFixed(0),
     );
+    final reasonCtrl = TextEditingController();
+    String? errMsg;
+    bool needsApproval = false;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(item.namaProduk, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (product.units.length > 1) ...[
-                const Text('Satuan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  children: product.units.map((u) {
-                    return ChoiceChip(
-                      label: Text(u.satuan),
-                      selected: u.satuan == selectedUnit.satuan,
-                      onSelected: (_) {
-                        setDialogState(() {
-                          selectedUnit = u;
-                          priceCtrl.text = u
-                              .priceForTier(store.activeCustomer.priceTier)
-                              .toStringAsFixed(0);
-                        });
-                      },
-                    );
-                  }).toList(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (product.units.length > 1) ...[
+                  const Text('Satuan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: product.units.map((u) {
+                      return ChoiceChip(
+                        label: Text(u.satuan),
+                        selected: u.satuan == selectedUnit.satuan,
+                        onSelected: (_) {
+                          setDialogState(() {
+                            selectedUnit = u;
+                            priceCtrl.text = u
+                                .priceForTier(store.activeCustomer.priceTier)
+                                .toStringAsFixed(0);
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  controller: priceCtrl,
+                  keyboardType: TextInputType.number,
+                  readOnly: !store.isAdmin,
+                  decoration: InputDecoration(
+                    labelText: store.isAdmin
+                        ? 'Harga per barang'
+                        : 'Harga per barang (Terkunci RBAC)',
+                    prefixText: 'Rp ',
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: discCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Diskon (%)',
+                    helperText: store.isAdmin
+                        ? 'Admin bebas menentukan diskon'
+                        : 'Batas langsung Kasir: maks ${store.maxAllowedDiscountPercent.toStringAsFixed(0)}% (lebih dari ini butuh approval Admin)',
+                    suffixText: '%',
+                  ),
+                  onChanged: (v) {
+                    final parsed = double.tryParse(v) ?? 0;
+                    setDialogState(() {
+                      needsApproval =
+                          !store.isAdmin && parsed > store.maxAllowedDiscountPercent;
+                      errMsg = null;
+                    });
+                  },
+                ),
+                if (needsApproval) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Alasan Pengajuan Diskon Khusus *',
+                      hintText: 'Misal: Promo langganan / kemasan penyok',
+                    ),
+                  ),
+                ],
+                if (errMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    errMsg!,
+                    style: const TextStyle(
+                      color: AppTheme.primaryRed,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ],
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Harga per barang',
-                  prefixText: 'Rp ',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: discCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Diskon (%)',
-                  suffixText: '%',
-                ),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Batal'),
             ),
-            ElevatedButton(
-              onPressed: () {
-                if (selectedUnit.satuan != item.satuan) {
-                  store.updateCartUnit(index, selectedUnit);
-                }
-                store.updateCartItemPriceAndDiscount(
-                  index,
-                  hargaSatuan:
-                      double.tryParse(priceCtrl.text) ?? item.hargaSatuan,
-                  discountPercent: double.tryParse(discCtrl.text) ?? 0,
-                );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Simpan'),
-            ),
+            if (needsApproval)
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange.shade800,
+                ),
+                icon: const Icon(Icons.approval_rounded, size: 17),
+                label: const Text('Ajukan ke Admin'),
+                onPressed: () async {
+                  final requestedDisc = double.tryParse(discCtrl.text) ?? 0;
+                  final res = await store.requestApproval(
+                    type: 'DISCOUNT_OVERRIDE',
+                    targetId: item.productId,
+                    targetRefNo: '${item.namaProduk} (${item.satuan})',
+                    requestedValue: requestedDisc,
+                    reason: reasonCtrl.text,
+                  );
+                  if (!ctx.mounted) return;
+                  if (res.ok) {
+                    Navigator.pop(ctx);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  } else {
+                    setDialogState(() => errMsg = res.message);
+                  }
+                },
+              )
+            else
+              ElevatedButton(
+                onPressed: () {
+                  final enteredDisc = double.tryParse(discCtrl.text) ?? 0;
+                  if (!store.isAdmin &&
+                      enteredDisc > store.maxAllowedDiscountPercent) {
+                    setDialogState(() {
+                      needsApproval = true;
+                      errMsg =
+                          'Diskon melebihi batas Kasir (${store.maxAllowedDiscountPercent.toStringAsFixed(0)}%). Isi alasan lalu ajukan ke Admin.';
+                    });
+                    return;
+                  }
+                  if (selectedUnit.satuan != item.satuan) {
+                    store.updateCartUnit(index, selectedUnit);
+                  }
+                  store.updateCartItemPriceAndDiscount(
+                    index,
+                    hargaSatuan: store.isAdmin
+                        ? (double.tryParse(priceCtrl.text) ?? item.hargaSatuan)
+                        : item.hargaSatuan,
+                    discountPercent: enteredDisc,
+                  );
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Simpan'),
+              ),
           ],
         ),
       ),

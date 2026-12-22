@@ -17,6 +17,10 @@ Color orderStatusColor(String status) {
       return const Color(0xFF7C3AED);
     case 'SAMPAI':
       return const Color(0xFF0D9488);
+    case 'GAGAL_KIRIM':
+      return const Color(0xFFEA580C);
+    case 'RETUR_LAPANGAN':
+      return const Color(0xFFB91C1C);
     case 'SELESAI':
       return const Color(0xFF059669);
     case 'DIBATALKAN':
@@ -36,6 +40,10 @@ IconData orderStatusIcon(String status) {
       return Icons.local_shipping_rounded;
     case 'SAMPAI':
       return Icons.location_on_rounded;
+    case 'GAGAL_KIRIM':
+      return Icons.warning_amber_rounded;
+    case 'RETUR_LAPANGAN':
+      return Icons.assignment_return_rounded;
     case 'SELESAI':
       return Icons.verified_rounded;
     case 'DIBATALKAN':
@@ -514,7 +522,9 @@ class _OrderTrackingSheetState extends State<OrderTrackingSheet> {
                                 child: Text(
                                   'Penerima: ${order.customerName}\n'
                                   'Alamat: ${order.deliveryAddress}\n'
-                                  'No. HP: ${order.recipientPhone}',
+                                  'No. HP: ${order.recipientPhone}\n'
+                                  'Pembayaran: ${order.paymentMethod}'
+                                  '${order.isCod ? " (${order.codSettled ? "COD Sudah Disetor" : (order.codCollected ? "COD Diterima Kurir" : "COD Belum Dibayar")})" : ""}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     height: 1.4,
@@ -524,6 +534,61 @@ class _OrderTrackingSheetState extends State<OrderTrackingSheet> {
                               ),
                             ],
                           ),
+                          if (order.proofRecipientName.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFECFDF5),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFF10B981),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.verified_user_rounded,
+                                    size: 18,
+                                    color: Color(0xFF059669),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Bukti Serah Terima (POD)\n'
+                                      'Diterima oleh: ${order.proofRecipientName} • Bukti Foto: ${order.proofPhotoNote}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF065F46),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (order.deliveryIssueReason.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF7ED),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFF97316),
+                                ),
+                              ),
+                              child: Text(
+                                'Kendala / Retur Lapangan: ${order.deliveryIssueReason}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF9A3412),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

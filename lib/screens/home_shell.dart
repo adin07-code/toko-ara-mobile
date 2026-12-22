@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
 import '../widgets/cloud_sync_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'courier_screen.dart';
 import 'customer_portal_screen.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
@@ -73,15 +74,20 @@ class _HomeShellState extends State<HomeShell> {
 
     final store = context.read<StoreProvider>();
 
-    // 2. Jika di portal pembeli tab > 0, kembali ke tab Belanja dulu
-    if (store.isLoggedIn && store.isPelanggan && _customerTabNotifier.value != 0) {
+    // 2. Jika di portal pembeli / Reseller B2B tab > 0, kembali ke tab Belanja dulu
+    if (store.isLoggedIn &&
+        store.usesCustomerPortal &&
+        _customerTabNotifier.value != 0) {
       _customerTabNotifier.value = 0;
       ExitGuardService.ensureGuard();
       return;
     }
 
     // 3. Jika di Admin/Kasir tab > 0, kembali ke Beranda / Kasir dulu
-    if (store.isLoggedIn && !store.isPelanggan && _currentIndex != 0) {
+    if (store.isLoggedIn &&
+        !store.usesCustomerPortal &&
+        !store.isKurir &&
+        _currentIndex != 0) {
       _navigateTo(0);
       ExitGuardService.ensureGuard();
       return;
@@ -208,7 +214,19 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
-    if (store.isPelanggan) {
+    if (store.isKurir) {
+      return PopScope(
+        canPop: kIsWeb,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !kIsWeb) {
+            _handleBackPressed();
+          }
+        },
+        child: const CourierScreen(),
+      );
+    }
+
+    if (store.usesCustomerPortal) {
       return PopScope(
         canPop: kIsWeb,
         onPopInvokedWithResult: (didPop, _) {
@@ -353,7 +371,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                     Text(
                       store.isKasir
-                          ? '${(store.currentUser?.storeName.isNotEmpty ?? false) ? store.currentUser!.storeName : store.activeBranch.name} • ${store.currentUser?.fullName ?? store.operatorName} (KASIR RESELLER)'
+                          ? '${(store.currentUser?.storeName.isNotEmpty ?? false) ? store.currentUser!.storeName : store.activeBranch.name} • ${store.currentUser?.fullName ?? store.operatorName} (KASIR TOKO)'
                           : '${store.activeBranch.name} • ${store.operatorName} (ADMIN / DEV)',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: Colors.white70),

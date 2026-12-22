@@ -397,7 +397,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Pengajuan Reseller wajib disetujui Admin. Setelah disetujui, akun Anda otomatis berubah menjadi Akun Kasir (Reseller) bertuliskan Nama Toko Anda dengan harga barang termurah.',
+                  'Pengajuan Reseller wajib disetujui Admin. Setelah disetujui, akun Anda otomatis naik ke Portal Reseller B2B (harga kontrak termurah, order grosir +5, & plafon kredit tempo).',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
@@ -635,6 +635,11 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     if (store.cart.isEmpty) return;
     HapticFeedback.mediumImpact();
     String selectedCourier = CustomerOrder.courierOptions.first;
+    final isReseller = store.currentUser?.isActiveReseller ?? false;
+    final paymentOptions = isReseller
+        ? const ['TRANSFER', 'TUNAI', 'COD', 'TEMPO_B2B']
+        : const ['TRANSFER', 'TUNAI', 'COD'];
+    String selectedPayment = isReseller ? 'TEMPO_B2B' : 'COD';
     final addrCtrl = TextEditingController(
       text: (store.currentUser?.address.isNotEmpty ?? false)
           ? store.currentUser!.address
@@ -766,6 +771,32 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                             },
                           ),
                           const SizedBox(height: 10),
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedPayment,
+                            decoration: const InputDecoration(
+                              labelText: 'Metode Pembayaran',
+                              prefixIcon: Icon(
+                                Icons.payments_outlined,
+                                color: AppTheme.primaryRed,
+                              ),
+                            ),
+                            items: paymentOptions.map((m) {
+                              final label = switch (m) {
+                                'COD' => 'COD (Bayar Tunai di Kurir)',
+                                'TEMPO_B2B' =>
+                                  'Tempo B2B (Sisa Plafon ${AppFormatters.rupiah(st.currentUser?.remainingCredit ?? 0)})',
+                                'TRANSFER' => 'Transfer Bank / QRIS',
+                                _ => 'Tunai',
+                              };
+                              return DropdownMenuItem(value: m, child: Text(label));
+                            }).toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setSheetState(() => selectedPayment = v);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 10),
                           TextField(
                             controller: addrCtrl,
                             decoration: const InputDecoration(
@@ -812,10 +843,20 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                       icon: const Icon(Icons.send_rounded),
                       label: const Text('Kirim Pesanan ke GSI'),
                       onPressed: () async {
+                        final check = st.validateSelfOrderCheckout(selectedPayment);
+                        if (!check.ok) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(check.message)),
+                            );
+                          }
+                          return;
+                        }
                         HapticFeedback.heavyImpact();
                         final order = await st.submitCustomerSelfOrder(
                           courierName: selectedCourier,
                           deliveryAddress: addrCtrl.text,
+                          paymentMethod: selectedPayment,
                         );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
@@ -824,7 +865,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Pesanan ${order.orderNo} dibuat! Resi: ${order.trackingNumber}',
+                              'Pesanan ${order.orderNo} (${order.paymentMethod}) dibuat! Resi: ${order.trackingNumber}',
                             ),
                           ),
                         );
@@ -1103,7 +1144,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     }).toList();
 
     final bannerTitle = user.isActiveReseller
-        ? 'Reseller GSI (Harga Termurah)'
+        ? 'Portal Reseller B2B • ${user.storeName.isNotEmpty ? user.storeName : "Harga Kontrak Termurah"}'
         : (user.isMember
             ? 'Member ${user.memberTier.label} • Harga Khusus Member'
             : 'Akun Pelanggan Biasa');
@@ -1161,7 +1202,26 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                           ],
                         ),
                       ),
-                      if (!user.isMember)
+                      if (user.isActiveReseller)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF059669),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            'Plafon ${AppFormatters.compactRupiah(user.remainingCredit)}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        )
+                      else if (!user.isMember)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1331,12 +1391,47 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                                 color: AppTheme.primaryRed,
                               ),
                             ),
-                            Text(
-                              'per ${unit.satuan}${prod.units.length > 1 ? " • ${prod.units.length} satuan" : ""}',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: Colors.grey.shade600,
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'per ${unit.satuan}${prod.units.length > 1 ? " • ${prod.units.length} satuan" : ""}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.grey.shade600,
+                                    ),
+                                  ),
+                                ),
+                                if (user.isActiveReseller && prod.stockBase > 0)
+                                  InkWell(
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      store.addToCart(prod, unit: unit, qty: 5);
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF059669)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        '+5',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF047857),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -1541,13 +1636,24 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${AppFormatters.dateTimeShort(ord.date)} • ${ord.courierName}'
+                                '${AppFormatters.dateTimeShort(ord.date)} • ${ord.courierName} • ${ord.paymentMethod}'
                                 '${ord.trackingNumber.isNotEmpty ? " • Resi: ${ord.trackingNumber}" : ""}',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: Colors.grey.shade600,
                                 ),
                               ),
+                              if (ord.proofRecipientName.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'POD diterima: ${ord.proofRecipientName} (${ord.proofPhotoNote})',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                              ],
                               if (latest != null) ...[
                                 const SizedBox(height: 10),
                                 InkWell(
@@ -1664,9 +1770,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                                       key: Key('track_order_btn_${ord.id}'),
                                       icon: const Icon(
                                         Icons.local_shipping_outlined,
-                                        size: 17,
+                                        size: 16,
                                       ),
-                                      label: const Text('Lacak Pesanan'),
+                                      label: const Text('Lacak'),
                                       onPressed: () => showOrderTrackingSheet(
                                         context,
                                         orderId: ord.id,
@@ -1674,8 +1780,33 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: Key('repeat_order_btn_${ord.id}'),
+                                      icon: const Icon(
+                                        Icons.replay_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Pesan Lagi'),
+                                      onPressed: () {
+                                        final count = store.repeatOrderToCart(ord);
+                                        if (count > 0) {
+                                          _setTab(0);
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                '$count item dari ${ord.orderNo} dimasukkan ke keranjang.',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ),
                                   if (canConfirm) ...[
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 6),
                                     Expanded(
                                       child: ElevatedButton.icon(
                                         style: ElevatedButton.styleFrom(
@@ -1684,7 +1815,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                                         ),
                                         icon: const Icon(
                                           Icons.check_rounded,
-                                          size: 17,
+                                          size: 16,
                                         ),
                                         label: const Text('Diterima'),
                                         onPressed: () async {
@@ -2126,11 +2257,34 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     const SizedBox(height: 6),
                     Text(
                       user.storeName.isNotEmpty
-                          ? '${user.storeName} (${user.businessType.isEmpty ? "Mitra Toko" : user.businessType}) • ${user.storeAddress}'
-                          : 'Harga Reseller (paling murah) otomatis aktif saat Anda belanja.',
+                          ? '${user.storeName} (${user.businessType.isEmpty ? "Mitra B2B" : user.businessType}) • ${user.storeAddress}'
+                          : 'Harga Kontrak Reseller B2B otomatis aktif saat Anda belanja.',
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: Color(0xFF047857),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        'Plafon Kredit B2B : ${AppFormatters.rupiah(user.creditLimit)}\n'
+                        'Terpakai (Tempo)  : ${AppFormatters.rupiah(user.usedCredit)}\n'
+                        'Sisa Plafon       : ${AppFormatters.rupiah(user.remainingCredit)}\n'
+                        'Diskon Kontrak    : -${user.contractDiscountPercent.toStringAsFixed(0)}% dari Harga Reseller',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontFamily: 'monospace',
+                          height: 1.45,
+                          color: Color(0xFF065F46),
+                        ),
                       ),
                     ),
                     if (user.storeGmapsUrl.isNotEmpty) ...[

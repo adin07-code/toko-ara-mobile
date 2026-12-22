@@ -176,6 +176,82 @@ class _SalesHistoryTab extends StatelessWidget {
     );
   }
 
+  Future<void> _showRequestVoidDialog(
+    BuildContext context,
+    SaleTransaction s,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    String? err;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Ajukan Void ke Admin (${s.invoiceNo})'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Kasir tidak dapat langsung membatalkan nota. Pengajuan ini akan masuk ke inbox Persetujuan Admin untuk diverifikasi & dieksekusi void/reversal.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alasan Pengajuan Void *',
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  err!,
+                  style: const TextStyle(
+                    color: AppTheme.primaryRed,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+              ),
+              onPressed: () async {
+                final res = await store.requestApproval(
+                  type: 'VOID_SALE',
+                  targetId: s.id,
+                  targetRefNo: s.invoiceNo,
+                  requestedValue: s.total,
+                  reason: reasonCtrl.text,
+                );
+                if (!ctx.mounted) return;
+                if (res.ok) {
+                  Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(res.message)),
+                    );
+                  }
+                } else {
+                  setDialogState(() => err = res.message);
+                }
+              },
+              child: const Text('Kirim ke Admin'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (store.sales.isEmpty) {
@@ -275,6 +351,15 @@ class _SalesHistoryTab extends StatelessWidget {
                     icon: Icon(Icons.undo_rounded, color: Colors.red.shade700),
                     tooltip: 'Void / Reversal Nota',
                     onPressed: () => _showVoidDialog(context, s),
+                  )
+                else if (store.isKasir && !s.isVoided)
+                  IconButton(
+                    icon: Icon(
+                      Icons.approval_rounded,
+                      color: Colors.orange.shade800,
+                    ),
+                    tooltip: 'Ajukan Void ke Admin',
+                    onPressed: () => _showRequestVoidDialog(context, s),
                   ),
                 IconButton(
                   icon: const Icon(Icons.receipt_long, color: AppTheme.primaryNavy),
@@ -369,82 +454,172 @@ class _ShiftClosingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (store.shiftClosings.isEmpty) {
+    final hasShifts = store.shiftClosings.isNotEmpty;
+    final hasCod = store.courierSettlements.isNotEmpty;
+    if (!hasShifts && !hasCod) {
       return const Center(
         child: Text(
-          'Belum ada rekap Tutup Kasir (Blind Count).\nBuka tab Menu -> Tutup Kasir saat akhir shift.',
+          'Belum ada rekap Tutup Kasir maupun Setoran COD Kurir.\nBuka tab Menu -> Tutup Kasir saat akhir shift.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey),
         ),
       );
     }
-    return ListView.separated(
+    return ListView(
       padding: const EdgeInsets.all(12),
-      itemCount: store.shiftClosings.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, idx) {
-        final s = store.shiftClosings[idx];
-        final isKlop = s.variance == 0;
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      children: [
+        const Text(
+          'Rekap Tutup Laci Kasir (Blind Count)',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+        ),
+        const SizedBox(height: 6),
+        if (!hasShifts)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Belum ada rekap tutup shift kasir.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          )
+        else
+          ...store.shiftClosings.map((s) {
+            final isKlop = s.variance == 0;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${s.shiftNo} • ${s.cashierName}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 13.5,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${s.shiftNo} • ${s.cashierName}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13.5,
+                            ),
+                          ),
                         ),
-                      ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            isKlop
+                                ? 'KLOP'
+                                : (s.variance > 0
+                                    ? '+${AppFormatters.rupiah(s.variance)}'
+                                    : '-${AppFormatters.rupiah(s.variance.abs())}'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              color: isKlop
+                                  ? const Color(0xFF047857)
+                                  : Colors.orange.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        isKlop
-                            ? 'KLOP'
-                            : (s.variance > 0
-                                ? '+${AppFormatters.rupiah(s.variance)}'
-                                : '-${AppFormatters.rupiah(s.variance.abs())}'),
+                    Text(
+                      '${AppFormatters.dateTimeShort(s.closedAt)} • ${s.transactionCount} transaksi',
+                      style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Modal Awal: ${AppFormatters.rupiah(s.openingCash)} • Tunai: ${AppFormatters.rupiah(s.cashSales)} • Transfer: ${AppFormatters.rupiah(s.transferSales)}\n'
+                      'Target Kas: ${AppFormatters.rupiah(s.expectedCash)} • Fisik Laci: ${AppFormatters.rupiah(s.countedCash)}',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    if (s.note.isNotEmpty)
+                      Text(
+                        'Catatan: ${s.note}',
                         style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                          color: isKlop
-                              ? const Color(0xFF047857)
-                              : Colors.orange.shade900,
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.grey.shade600,
                         ),
                       ),
-                    ),
                   ],
                 ),
-                Text(
-                  '${AppFormatters.dateTimeShort(s.closedAt)} • ${s.transactionCount} transaksi',
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Modal Awal: ${AppFormatters.rupiah(s.openingCash)} • Tunai: ${AppFormatters.rupiah(s.cashSales)} • Transfer: ${AppFormatters.rupiah(s.transferSales)}\n'
-                  'Target Kas: ${AppFormatters.rupiah(s.expectedCash)} • Fisik Laci: ${AppFormatters.rupiah(s.countedCash)}',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                if (s.note.isNotEmpty)
-                  Text(
-                    'Catatan: ${s.note}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontStyle: FontStyle.italic,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-              ],
-            ),
+              ),
+            );
+          }),
+        if (store.isAdmin) ...[
+          const SizedBox(height: 14),
+          const Text(
+            'Rekap Setoran COD Kurir (Terpisah dari Laci Kasir)',
+            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
           ),
-        );
-      },
+          const SizedBox(height: 6),
+          if (!hasCod)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'Belum ada riwayat setoran COD Kurir.',
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ),
+            )
+          else
+            ...store.courierSettlements.map((c) {
+              final klop = c.variance == 0;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${c.settlementNo} • ${c.courierName}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              klop
+                                  ? 'KLOP'
+                                  : (c.variance > 0
+                                      ? '+${AppFormatters.rupiah(c.variance)}'
+                                      : '-${AppFormatters.rupiah(c.variance.abs())}'),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: klop
+                                    ? const Color(0xFF047857)
+                                    : Colors.orange.shade900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${AppFormatters.dateTimeShort(c.settledAt)} • ${c.orderNos.length} paket COD • Diterima: ${c.receivedBy}',
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Target COD: ${AppFormatters.rupiah(c.expectedCod)} • Disetor: ${AppFormatters.rupiah(c.depositedCod)}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ],
     );
   }
 }

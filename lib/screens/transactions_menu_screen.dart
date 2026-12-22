@@ -73,8 +73,30 @@ class TransactionsMenuScreen extends StatelessWidget {
         ),
       if (isAdmin)
         _MenuAction(
+          title: 'Persetujuan Void & Diskon',
+          subtitle: store.pendingApprovalRequests.isEmpty
+              ? 'Tidak ada permintaan approval Kasir menunggu'
+              : '${store.pendingApprovalRequests.length} permintaan Void/Diskon menunggu persetujuan',
+          icon: Icons.approval_rounded,
+          color: Colors.deepOrange.shade700,
+          onTap: () => _openApprovalInboxSheet(context, store),
+        ),
+      if (isAdmin)
+        _MenuAction(
+          title: 'Rekonsiliasi Setoran COD Kurir',
+          subtitle: store.unsettledCodOrders.isEmpty
+              ? 'Kas COD terpisah dari laci Kasir (${store.courierSettlements.length} riwayat)'
+              : '${store.unsettledCodOrders.length} paket COD belum disetor kurir',
+          icon: Icons.delivery_dining_rounded,
+          color: const Color(0xFF7C3AED),
+          onTap: () => _openAdminCodReconciliationSheet(context, store),
+        ),
+      if (store.canReceivingRestock)
+        _MenuAction(
           title: 'Restok Barang (Pembelian)',
-          subtitle: 'Tambah stok barang masuk dari supplier',
+          subtitle: isAdmin
+              ? 'Tambah stok barang masuk dari supplier'
+              : 'Izin Shift Kasir (Receiving / PO Aktif)',
           icon: Icons.add_business_rounded,
           color: const Color(0xFF059669),
           onTap: () => _openPurchaseSheet(context, store),
@@ -94,10 +116,12 @@ class TransactionsMenuScreen extends StatelessWidget {
           color: Colors.deepOrange.shade700,
           onTap: () => _openReturnSheet(context, store, 'PEMBELIAN'),
         ),
-      if (isAdmin)
+      if (store.canStockOpname)
         _MenuAction(
           title: 'Cek Stok Fisik (Opname)',
-          subtitle: 'Sesuaikan jumlah barang di rak & aplikasi',
+          subtitle: isAdmin
+              ? 'Sesuaikan jumlah barang di rak & aplikasi'
+              : 'Izin Shift Kasir (Stok Opname Aktif)',
           icon: Icons.fact_check_rounded,
           color: AppTheme.primaryRed,
           onTap: () => _openStockOpnameSheet(context, store),
@@ -262,7 +286,7 @@ class TransactionsMenuScreen extends StatelessWidget {
             ),
             ListTile(
               leading: Icon(Icons.storefront_rounded, color: Colors.amber.shade800),
-              title: const Text('Verifikasi Reseller (Auto-Kasir)', style: TextStyle(fontWeight: FontWeight.w800)),
+              title: const Text('Verifikasi Reseller B2B (Plafon & Kontrak)', style: TextStyle(fontWeight: FontWeight.w800)),
               subtitle: Text('${store.pendingResellerApplications.length} pengajuan menunggu'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () {
@@ -272,6 +296,363 @@ class TransactionsMenuScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openApprovalInboxSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          final list = st.approvalRequests;
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.78,
+            maxChildSize: 0.94,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Persetujuan Void & Diskon Berjenjang',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Menyetujui VOID_SALE otomatis membatalkan nota, mengembalikan stok, & mencatat Jurnal Reversal.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: list.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada permintaan approval dari Kasir.',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: list.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final r = list[idx];
+                              final isPending = r.status == 'PENDING';
+                              final isApproved = r.status == 'APPROVED';
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${r.type == "VOID_SALE" ? "VOID NOTA" : "DISKON KHUSUS"} • ${r.targetRefNo}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                          ),
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              r.status,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                                color: isPending
+                                                    ? Colors.orange.shade900
+                                                    : isApproved
+                                                        ? const Color(0xFF047857)
+                                                        : Colors.red.shade800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        'Diajukan: ${r.requestedBy} • ${AppFormatters.dateTimeShort(r.requestedAt)}\n'
+                                        'Nilai: ${r.type == "VOID_SALE" ? AppFormatters.rupiah(r.requestedValue) : "${r.requestedValue.toStringAsFixed(0)}%"}\n'
+                                        'Alasan: ${r.reason}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      if (r.reviewedBy.isNotEmpty)
+                                        Text(
+                                          'Keputusan oleh: ${r.reviewedBy}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      if (isPending) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                onPressed: () async {
+                                                  final res = await st
+                                                      .reviewApprovalRequest(
+                                                    requestId: r.id,
+                                                    approve: false,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context)
+                                                        .showSnackBar(
+                                                      SnackBar(
+                                                        content:
+                                                            Text(res.message),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                                child: const Text('Tolak'),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: ElevatedButton(
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor:
+                                                      const Color(0xFF059669),
+                                                ),
+                                                onPressed: () async {
+                                                  final res = await st
+                                                      .reviewApprovalRequest(
+                                                    requestId: r.id,
+                                                    approve: true,
+                                                  );
+                                                  if (context.mounted) {
+                                                    ScaffoldMessenger.of(context)
+                                                        .showSnackBar(
+                                                      SnackBar(
+                                                        content:
+                                                            Text(res.message),
+                                                      ),
+                                                    );
+                                                  }
+                                                },
+                                                child: const Text('Setujui'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openAdminCodReconciliationSheet(
+    BuildContext context,
+    StoreProvider store,
+  ) async {
+    final depositedCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer<StoreProvider>(
+        builder: (_, st, _) {
+          final unsettled = st.unsettledCodOrders;
+          final expected =
+              unsettled.fold<double>(0, (s, o) => s + o.codAmount);
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.82,
+            maxChildSize: 0.94,
+            builder: (_, scrollCtrl) => Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 18,
+              ),
+              child: ListView(
+                controller: scrollCtrl,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Rekonsiliasi Setoran COD Kurir',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Alur kas COD Kurir dipisahkan dari laci Kasir agar selisih tunai tidak saling menutupi.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF7C3AED).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Paket COD belum disetor: ${unsettled.length} paket\n'
+                      'Total Target COD Kurir : ${AppFormatters.rupiah(expected)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                  if (unsettled.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...unsettled.map(
+                      (o) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${o.orderNo} • ${o.customerName}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'POD: ${o.proofRecipientName} (${o.proofPhotoNote})',
+                        ),
+                        trailing: Text(
+                          AppFormatters.rupiah(o.codAmount),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryRed,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: depositedCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Uang Tunai COD Diterima dari Kurir (Rp)',
+                        prefixText: 'Rp ',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan Rekonsiliasi (Opsional)',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                      ),
+                      icon: const Icon(Icons.check_circle_rounded),
+                      label: const Text('Terima & Tutup Setoran COD'),
+                      onPressed: () async {
+                        final val = double.tryParse(depositedCtrl.text.trim());
+                        if (val == null || val < 0) return;
+                        final res = await st.settleCourierCod(
+                          depositedCod: val,
+                          note: noteCtrl.text,
+                        );
+                        depositedCtrl.clear();
+                        noteCtrl.clear();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.message)),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                  const Divider(height: 24),
+                  const Text(
+                    'Riwayat Setoran COD',
+                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                  ),
+                  const SizedBox(height: 6),
+                  if (st.courierSettlements.isEmpty)
+                    const Text(
+                      'Belum ada riwayat setoran COD.',
+                      style: TextStyle(color: Colors.grey),
+                    )
+                  else
+                    ...st.courierSettlements.map(
+                      (c) => Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          title: Text(
+                            '${c.settlementNo} • ${c.courierName}',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: Text(
+                            '${AppFormatters.dateTimeShort(c.settledAt)} • ${c.orderNos.length} paket\n'
+                            'Target: ${AppFormatters.rupiah(c.expectedCod)} • Disetor: ${AppFormatters.rupiah(c.depositedCod)}',
+                          ),
+                          trailing: Text(
+                            c.variance == 0
+                                ? 'KLOP'
+                                : AppFormatters.rupiah(c.variance),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: c.variance == 0
+                                  ? const Color(0xFF047857)
+                                  : Colors.orange.shade900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

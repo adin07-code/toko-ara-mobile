@@ -3,6 +3,8 @@ import 'product.dart';
 enum UserRole {
   admin('ADMIN'),
   kasir('KASIR'),
+  kurir('KURIR'),
+  reseller('RESELLER'),
   pelanggan('PELANGGAN');
 
   final String label;
@@ -75,7 +77,9 @@ enum AccountTierPreset {
   memberSilver('Member • Silver'),
   memberGold('Member • Gold'),
   memberPlatinum('Member • Platinum'),
-  kasirReseller('Kasir (Reseller Toko)'),
+  resellerB2B('Reseller B2B (Plafon & Kontrak)'),
+  kasir('Kasir Toko (Internal)'),
+  kurir('Kurir Pengiriman & COD'),
   admin('Admin (Developer)');
 
   final String label;
@@ -130,6 +134,14 @@ class AppUser {
   final DateTime? resellerAppliedAt;
   final String generatedKasirUsername;
   final String generatedKasirPassword;
+  // Granular Kasir Shift Permissions (Separation of Duties / SoD)
+  final bool canReceivingRestock;
+  final bool canStockOpname;
+  final double maxDiscountPercent;
+  // Reseller B2B Credit Limit & Contract Pricing
+  final double creditLimit;
+  final double usedCredit;
+  final double contractDiscountPercent;
 
   const AppUser({
     required this.id,
@@ -162,20 +174,33 @@ class AppUser {
     this.resellerAppliedAt,
     this.generatedKasirUsername = '',
     this.generatedKasirPassword = '',
+    this.canReceivingRestock = false,
+    this.canStockOpname = false,
+    this.maxDiscountPercent = 5,
+    this.creditLimit = 0,
+    this.usedCredit = 0,
+    this.contractDiscountPercent = 0,
   });
 
   bool get isAdmin => role == UserRole.admin;
   bool get isKasir => role == UserRole.kasir;
+  bool get isKurir => role == UserRole.kurir;
+  bool get isResellerRole => role == UserRole.reseller;
   bool get isPelanggan => role == UserRole.pelanggan;
+  bool get usesCustomerPortal => isPelanggan || isResellerRole;
   bool get isActiveReseller =>
-      isKasir ||
+      isResellerRole ||
       resellerStatus == ResellerStatus.approved ||
       customerLevel == PriceTier.reseler ||
       customerLevel == PriceTier.khusus;
+  double get remainingCredit =>
+      (creditLimit - usedCredit).clamp(0.0, double.infinity);
 
   AccountTierPreset get tierPreset {
     if (isAdmin) return AccountTierPreset.admin;
-    if (isKasir || isActiveReseller) return AccountTierPreset.kasirReseller;
+    if (isKurir) return AccountTierPreset.kurir;
+    if (isKasir) return AccountTierPreset.kasir;
+    if (isResellerRole || isActiveReseller) return AccountTierPreset.resellerB2B;
     if (isMember) {
       switch (memberTier) {
         case MemberTier.biasa:
@@ -195,8 +220,9 @@ class AppUser {
 
   String get roleDisplay {
     if (isAdmin) return 'ADMIN (DEVELOPER)';
-    if (isKasir) return 'KASIR (RESELLER)';
-    if (isActiveReseller) return 'RESELLER AKTIF';
+    if (isKurir) return 'KURIR PENGIRIMAN & COD';
+    if (isKasir) return 'KASIR TOKO (INTERNAL)';
+    if (isResellerRole || isActiveReseller) return 'RESELLER B2B';
     if (isMember) return 'MEMBER ${memberTier.label}';
     if (memberStatus == MemberStatus.pending) return 'MENUNGGU MEMBER';
     return 'PEMBELI BIASA';
@@ -233,6 +259,12 @@ class AppUser {
     DateTime? resellerAppliedAt,
     String? generatedKasirUsername,
     String? generatedKasirPassword,
+    bool? canReceivingRestock,
+    bool? canStockOpname,
+    double? maxDiscountPercent,
+    double? creditLimit,
+    double? usedCredit,
+    double? contractDiscountPercent,
   }) {
     return AppUser(
       id: id ?? this.id,
@@ -268,6 +300,13 @@ class AppUser {
           generatedKasirUsername ?? this.generatedKasirUsername,
       generatedKasirPassword:
           generatedKasirPassword ?? this.generatedKasirPassword,
+      canReceivingRestock: canReceivingRestock ?? this.canReceivingRestock,
+      canStockOpname: canStockOpname ?? this.canStockOpname,
+      maxDiscountPercent: maxDiscountPercent ?? this.maxDiscountPercent,
+      creditLimit: creditLimit ?? this.creditLimit,
+      usedCredit: usedCredit ?? this.usedCredit,
+      contractDiscountPercent:
+          contractDiscountPercent ?? this.contractDiscountPercent,
     );
   }
 
@@ -302,12 +341,18 @@ class AppUser {
         'resellerAppliedAt': resellerAppliedAt?.toIso8601String(),
         'generatedKasirUsername': generatedKasirUsername,
         'generatedKasirPassword': generatedKasirPassword,
+        'canReceivingRestock': canReceivingRestock,
+        'canStockOpname': canStockOpname,
+        'maxDiscountPercent': maxDiscountPercent,
+        'creditLimit': creditLimit,
+        'usedCredit': usedCredit,
+        'contractDiscountPercent': contractDiscountPercent,
       };
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     final role = UserRole.fromString(json['role'] as String?);
     final level = PriceTier.fromString(json['customerLevel'] as String?);
-    final defaultMember = role == UserRole.kasir || level != PriceTier.umum;
+    final defaultMember = role == UserRole.reseller || level != PriceTier.umum;
     final resolvedIsMember = json['isMember'] as bool? ?? defaultMember;
     final resolvedMemberStatus = json['memberStatus'] != null
         ? MemberStatus.fromString(json['memberStatus'] as String?)
@@ -316,9 +361,10 @@ class AppUser {
     final resolvedMemberTier = json['memberTier'] != null
         ? MemberTier.fromString(json['memberTier'] as String?)
         : MemberTier.fromTotalSpent(resolvedSpent);
-    final defaultResellerStatus = (role == UserRole.kasir || level != PriceTier.umum)
-        ? ResellerStatus.approved
-        : ResellerStatus.none;
+    final defaultResellerStatus =
+        (role == UserRole.reseller || level != PriceTier.umum)
+            ? ResellerStatus.approved
+            : ResellerStatus.none;
     return AppUser(
       id: json['id'] as String,
       username: json['username'] as String,
@@ -358,6 +404,18 @@ class AppUser {
           : null,
       generatedKasirUsername: json['generatedKasirUsername'] as String? ?? '',
       generatedKasirPassword: json['generatedKasirPassword'] as String? ?? '',
+      canReceivingRestock:
+          json['canReceivingRestock'] as bool? ?? (role == UserRole.admin),
+      canStockOpname:
+          json['canStockOpname'] as bool? ?? (role == UserRole.admin),
+      maxDiscountPercent: (json['maxDiscountPercent'] as num?)?.toDouble() ??
+          (role == UserRole.admin ? 100 : 5),
+      creditLimit: (json['creditLimit'] as num?)?.toDouble() ??
+          (role == UserRole.reseller ? 5000000 : 0),
+      usedCredit: (json['usedCredit'] as num?)?.toDouble() ?? 0,
+      contractDiscountPercent:
+          (json['contractDiscountPercent'] as num?)?.toDouble() ??
+              (role == UserRole.reseller ? 2 : 0),
     );
   }
 }

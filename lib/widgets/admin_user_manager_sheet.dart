@@ -23,7 +23,19 @@ Future<void> showAdminEditUserDialog(
   final spentCtrl = TextEditingController(
     text: user.totalSpent.toStringAsFixed(0),
   );
+  final maxDiscCtrl = TextEditingController(
+    text: user.maxDiscountPercent.toStringAsFixed(0),
+  );
+  final creditLimitCtrl = TextEditingController(
+    text: (user.creditLimit > 0 ? user.creditLimit : 5000000).toStringAsFixed(0),
+  );
+  final contractDiscCtrl = TextEditingController(
+    text: (user.contractDiscountPercent > 0 ? user.contractDiscountPercent : 2)
+        .toStringAsFixed(0),
+  );
   final newPassCtrl = TextEditingController();
+  bool canReceiving = user.canReceivingRestock;
+  bool canOpname = user.canStockOpname;
   AccountTierPreset selectedTier = user.tierPreset;
   String? errorText;
 
@@ -36,7 +48,8 @@ Future<void> showAdminEditUserDialog(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheetState) {
         final showStoreFields =
-            selectedTier == AccountTierPreset.kasirReseller;
+            selectedTier == AccountTierPreset.resellerB2B;
+        final showKasirSodFields = selectedTier == AccountTierPreset.kasir;
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -133,11 +146,83 @@ Future<void> showAdminEditUserDialog(
                     ),
                   ),
                 ),
+                if (showKasirSodFields) ...[
+                  const Divider(height: 22),
+                  const Text(
+                    'Izin Shift Kasir Granular (Separation of Duties)',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Izin Terima Barang / Restok PO',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Aktifkan hanya pada shift penerimaan barang',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: canReceiving,
+                    onChanged: (v) => setSheetState(() => canReceiving = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Izin Stok Opname Fisik',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Cegah kasir biasa memodifikasi stok rak tanpa tugas opname',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: canOpname,
+                    onChanged: (v) => setSheetState(() => canOpname = v),
+                  ),
+                  TextField(
+                    controller: maxDiscCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Batas Diskon Langsung Kasir (%)',
+                      helperText: 'Di atas batas ini wajib ajukan approval ke Admin',
+                      suffixText: '%',
+                      prefixIcon: Icon(
+                        Icons.percent_rounded,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                  ),
+                ],
                 if (showStoreFields) ...[
                   const Divider(height: 22),
                   const Text(
-                    'Data Toko Reseller / Kasir',
+                    'Data Toko & Kontrak Reseller B2B',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: creditLimitCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Plafon Kredit Tempo B2B (Rp)',
+                      prefixText: 'Rp ',
+                      prefixIcon: Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: contractDiscCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Diskon Harga Kontrak Reseller (%)',
+                      suffixText: '%',
+                      prefixIcon: Icon(
+                        Icons.handshake_outlined,
+                        color: AppTheme.primaryRed,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -257,6 +342,12 @@ Future<void> showAdminEditUserDialog(
                       businessType: bizCtrl.text,
                       newPassword: newPassCtrl.text,
                       totalSpent: double.tryParse(spentCtrl.text),
+                      canReceivingRestock: canReceiving,
+                      canStockOpname: canOpname,
+                      maxDiscountPercent: double.tryParse(maxDiscCtrl.text),
+                      creditLimit: double.tryParse(creditLimitCtrl.text),
+                      contractDiscountPercent:
+                          double.tryParse(contractDiscCtrl.text),
                     );
                     if (!ctx.mounted) return;
                     if (res.ok) {
@@ -329,7 +420,9 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
   static const _filters = [
     'SEMUA',
     'ADMIN',
-    'KASIR / RESELLER',
+    'KASIR',
+    'KURIR',
+    'RESELLER B2B',
     'MEMBER',
     'PEMBELI',
   ];
@@ -338,8 +431,12 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
     switch (_filter) {
       case 'ADMIN':
         return u.isAdmin;
-      case 'KASIR / RESELLER':
-        return u.isKasir || u.isActiveReseller;
+      case 'KASIR':
+        return u.isKasir;
+      case 'KURIR':
+        return u.isKurir;
+      case 'RESELLER B2B':
+        return u.isResellerRole || u.isActiveReseller;
       case 'MEMBER':
         return u.isPelanggan && u.isMember && !u.isActiveReseller;
       case 'PEMBELI':
@@ -388,7 +485,7 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Ubah Kasir Reseller → Member (Biasa/Bronze/Silver/Gold/Platinum), Member → Pembeli, edit profil/toko, batalkan status, atau hapus akun.',
+              'Atur izin shift Kasir (Restok/Opname/Diskon), plafon kredit & kontrak Reseller B2B, akun Kurir, level Member, atau hapus akun.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
             const SizedBox(height: 10),
@@ -447,17 +544,23 @@ class _AdminUserManagerSheetState extends State<AdminUserManagerSheet> {
                                           ? AppTheme.primaryRed
                                           : u.isKasir
                                               ? Colors.amber.shade800
-                                              : u.isActiveReseller
-                                                  ? const Color(0xFF059669)
-                                                  : u.isMember
-                                                      ? const Color(0xFF2563EB)
-                                                      : Colors.grey.shade600,
+                                              : u.isKurir
+                                                  ? const Color(0xFF7C3AED)
+                                                  : u.isActiveReseller
+                                                      ? const Color(0xFF059669)
+                                                      : u.isMember
+                                                          ? const Color(0xFF2563EB)
+                                                          : Colors.grey.shade600,
                                       child: Icon(
                                         u.isAdmin
                                             ? Icons.admin_panel_settings_rounded
                                             : u.isKasir
                                                 ? Icons.point_of_sale_rounded
-                                                : Icons.person_rounded,
+                                                : u.isKurir
+                                                    ? Icons.local_shipping_rounded
+                                                    : u.isActiveReseller
+                                                        ? Icons.storefront_rounded
+                                                        : Icons.person_rounded,
                                         size: 18,
                                         color: Colors.white,
                                       ),

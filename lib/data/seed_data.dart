@@ -23,7 +23,8 @@ class SeedData {
     'LSN',
   ];
 
-  /// 1 akun dummy untuk setiap kategori akun (Admin, Kasir Reseller, 5 Tingkatan Member, & Pelanggan Biasa).
+  /// 1 akun dummy per peran & tingkatan:
+  /// Admin, Kasir Internal (SoD), Kurir COD/POD, Reseller B2B (Plafon & Kontrak), 5 Tingkat Member, & Pembeli Biasa.
   static List<AppUser> users() => const [
         AppUser(
           id: 'usr-admin',
@@ -33,13 +34,41 @@ class SeedData {
           role: UserRole.admin,
           defaultBranch: 'GSI PUSAT',
           storeName: 'GSI PUSAT',
+          canReceivingRestock: true,
+          canStockOpname: true,
+          maxDiscountPercent: 100,
+        ),
+        AppUser(
+          id: 'usr-dummy-kasir',
+          username: 'kasir',
+          password: 'kasir',
+          fullName: 'KASIR SHIFT GSI',
+          role: UserRole.kasir,
+          defaultBranch: 'GSI PUSAT',
+          storeName: 'GSI PUSAT',
+          email: 'kasir@gsi.local',
+          phone: '081200000010',
+          canReceivingRestock: false,
+          canStockOpname: false,
+          maxDiscountPercent: 5,
+        ),
+        AppUser(
+          id: 'usr-dummy-kurir',
+          username: 'kurir',
+          password: 'kurir',
+          fullName: 'KURIR GSI',
+          role: UserRole.kurir,
+          defaultBranch: 'GSI PUSAT',
+          storeName: 'ARMADA GSI',
+          email: 'kurir@gsi.local',
+          phone: '081200000011',
         ),
         AppUser(
           id: 'usr-dummy-reseller',
           username: 'reseller',
           password: 'reseller',
           fullName: 'TOKO BERKAH GSI',
-          role: UserRole.kasir,
+          role: UserRole.reseller,
           defaultBranch: 'GSI PUSAT',
           customerLevel: PriceTier.reseler,
           isMember: true,
@@ -58,7 +87,9 @@ class SeedData {
           storeGmapsUrl: 'https://maps.google.com/?q=Toko+Berkah+GSI',
           storePhone: '081200000001',
           businessType: 'Warung Sembako',
-          generatedKasirUsername: 'reseller',
+          creditLimit: 5000000,
+          usedCredit: 0,
+          contractDiscountPercent: 2,
         ),
         AppUser(
           id: 'usr-dummy-member-biasa',

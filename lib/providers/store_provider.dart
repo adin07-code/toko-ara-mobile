@@ -50,7 +50,7 @@ class StoreProvider extends ChangeNotifier {
   static const String _deviceIdKey = 'gsi_device_id_v1';
   static const String _scheduledBackupsKey = 'gsi_scheduled_backups_v1';
   static const String _lastAutoBackupKey = 'gsi_last_auto_backup_v1';
-  static const int currentSchemaVersion = 6;
+  static const int currentSchemaVersion = 7;
   static const Duration sessionIdleTimeout = Duration(minutes: 30);
 
   bool _initialized = false;
@@ -65,7 +65,7 @@ class StoreProvider extends ChangeNotifier {
   DateTime? _lastActivityAt;
   bool get isSessionExpired =>
       _currentUser != null &&
-      !_currentUser!.isPelanggan &&
+      !_currentUser!.usesCustomerPortal &&
       _lastActivityAt != null &&
       DateTime.now().difference(_lastActivityAt!) > sessionIdleTimeout;
 
@@ -75,9 +75,15 @@ class StoreProvider extends ChangeNotifier {
     }
   }
 
-  /// RBAC: hanya Admin (Developer) yang boleh melihat HPP/Modal/Margin/Profit & konfigurasi API Server.
+  /// RBAC & Separation of Duties (SoD) granular guards
   bool get canViewCostAndMargin => _currentUser != null && _currentUser!.isAdmin;
   bool get canManageCloudSync => _currentUser != null && _currentUser!.isAdmin;
+  bool get canReceivingRestock =>
+      isAdmin || (_currentUser?.canReceivingRestock ?? false);
+  bool get canStockOpname =>
+      isAdmin || (_currentUser?.canStockOpname ?? false);
+  double get maxAllowedDiscountPercent =>
+      isAdmin ? 100.0 : (_currentUser?.maxDiscountPercent ?? 5.0);
 
   // Brute-force login protection
   static const int maxFailedAttempts = 5;
@@ -135,6 +141,8 @@ class StoreProvider extends ChangeNotifier {
   List<CustomerOrder> _orders = [];
   List<AuditJournalEntry> _auditJournal = [];
   List<ShiftClosingRecord> _shiftClosings = [];
+  List<ApprovalRequest> _approvalRequests = [];
+  List<CourierSettlementRecord> _courierSettlements = [];
   List<SyncQueueItem> _syncQueue = [];
   List<ScheduledBackupSlot> _scheduledBackups = [];
   int _syncRevision = 1;
@@ -159,6 +167,22 @@ class StoreProvider extends ChangeNotifier {
   List<SecurityLogEntry> get securityLogs => List.unmodifiable(_securityLogs);
   List<AuditJournalEntry> get auditJournal => List.unmodifiable(_auditJournal);
   List<ShiftClosingRecord> get shiftClosings => List.unmodifiable(_shiftClosings);
+  List<ApprovalRequest> get approvalRequests =>
+      List.unmodifiable(_approvalRequests);
+  List<ApprovalRequest> get pendingApprovalRequests =>
+      _approvalRequests.where((r) => r.status == 'PENDING').toList();
+  List<CourierSettlementRecord> get courierSettlements =>
+      List.unmodifiable(_courierSettlements);
+  List<CustomerOrder> get unsettledCodOrders => _orders
+      .where(
+        (o) =>
+            o.isCod &&
+            o.codCollected &&
+            !o.codSettled &&
+            !o.isCancelled &&
+            !o.isFieldReturned,
+      )
+      .toList();
   List<SyncQueueItem> get syncQueue => List.unmodifiable(_syncQueue);
   List<ScheduledBackupSlot> get scheduledBackups =>
       List.unmodifiable(_scheduledBackups);
@@ -185,19 +209,30 @@ class StoreProvider extends ChangeNotifier {
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser == null || _currentUser!.isAdmin;
   bool get isKasir => _currentUser?.isKasir ?? false;
+  bool get isKurir => _currentUser?.isKurir ?? false;
+  bool get isResellerB2B => _currentUser?.isResellerRole ?? false;
   bool get isPelanggan => _currentUser?.isPelanggan ?? false;
+  bool get usesCustomerPortal => _currentUser?.usesCustomerPortal ?? false;
   PriceTier get activeCustomerLevel =>
-      isPelanggan
-          ? _currentUser!.customerLevel
-          : (isKasir ? PriceTier.reseler : activeCustomer.priceTier);
+      usesCustomerPortal
+          ? (_currentUser!.isActiveReseller
+              ? PriceTier.reseler
+              : _currentUser!.customerLevel)
+          : activeCustomer.priceTier;
 
   /// Harga produk sesuai tipe akun yang sedang login.
-  /// Urutan ketat: Pelanggan Biasa > Member Biasa > Bronze > Silver > Gold > Platinum > Reseller/Kasir (Paling Murah).
+  /// Urutan ketat: Pelanggan Biasa > Member Biasa > Bronze > Silver > Gold > Platinum > Reseller B2B (Kontrak Termurah).
   double priceForCurrentAccount(ProductUnit unit) {
     final user = _currentUser;
     if (user != null) {
-      if (user.isKasir || user.isActiveReseller) {
-        return unit.lowestResellerPrice;
+      if (user.isResellerRole || (user.isPelanggan && user.isActiveReseller)) {
+        final baseReseller = unit.lowestResellerPrice;
+        if (user.contractDiscountPercent > 0) {
+          final discounted =
+              baseReseller * (1 - (user.contractDiscountPercent.clamp(0, 30) / 100));
+          return discounted.roundToDouble();
+        }
+        return baseReseller;
       }
       if (user.isPelanggan) {
         return unit.priceForAccount(
@@ -213,8 +248,10 @@ class StoreProvider extends ChangeNotifier {
   String get activePriceLabel {
     final user = _currentUser;
     if (user != null) {
-      if (user.isKasir || user.isActiveReseller) {
-        return 'Harga Reseller (Termurah)';
+      if (user.isResellerRole || (user.isPelanggan && user.isActiveReseller)) {
+        return user.contractDiscountPercent > 0
+            ? 'Harga Kontrak Reseller (-${user.contractDiscountPercent.toStringAsFixed(0)}%)'
+            : 'Harga Reseller (Termurah)';
       }
       if (user.isPelanggan) {
         return user.isMember
@@ -614,6 +651,8 @@ class StoreProvider extends ChangeNotifier {
       _orders = [];
       _auditJournal = [];
       _shiftClosings = [];
+      _approvalRequests = [];
+      _courierSettlements = [];
       _syncQueue = [];
       _syncRevision = 1;
       _selectedBranchCode = 'GSI PUSAT';
@@ -633,8 +672,19 @@ class StoreProvider extends ChangeNotifier {
     }
 
     _users = _safeParseList(data['users'], AppUser.fromJson, SeedData.users());
-    if (loadedSchema < 6) {
-      // Tambahkan 1 akun dummy per kategori satu kali saat migrasi dari v5 -> v6
+    if (loadedSchema < 7) {
+      // Migrasi v7: pisahkan akun Reseller B2B dari Kasir Internal, dan tambahkan 1 akun Kasir & Kurir
+      _users = _users.map((u) {
+        if (u.id == 'usr-dummy-reseller' || (u.isKasir && u.resellerStatus == ResellerStatus.approved)) {
+          return u.copyWith(
+            role: UserRole.reseller,
+            creditLimit: u.creditLimit > 0 ? u.creditLimit : 5000000,
+            contractDiscountPercent:
+                u.contractDiscountPercent > 0 ? u.contractDiscountPercent : 2,
+          );
+        }
+        return u;
+      }).toList();
       for (final seedUser in SeedData.users()) {
         final exists = _users.any(
           (u) => u.username.toLowerCase() == seedUser.username.toLowerCase(),
@@ -644,7 +694,6 @@ class StoreProvider extends ChangeNotifier {
         }
       }
     } else {
-      // Pada skema >= 6, pastikan minimal akun master admin selalu tersedia (akun dummy yang dihapus admin tidak muncul lagi)
       final hasAdmin = _users.any((u) => u.username.toLowerCase() == 'admin');
       if (!hasAdmin) {
         _users.insert(0, SeedData.users().first);
@@ -714,6 +763,16 @@ class StoreProvider extends ChangeNotifier {
       ShiftClosingRecord.fromJson,
       const [],
     );
+    _approvalRequests = _safeParseList(
+      data['approvalRequests'],
+      ApprovalRequest.fromJson,
+      const [],
+    );
+    _courierSettlements = _safeParseList(
+      data['courierSettlements'],
+      CourierSettlementRecord.fromJson,
+      const [],
+    );
     _syncQueue = _safeParseList(
       data['syncQueue'],
       SyncQueueItem.fromJson,
@@ -745,6 +804,10 @@ class StoreProvider extends ChangeNotifier {
         'orders': _orders.map((e) => e.toJson()).toList(),
         'auditJournal': _auditJournal.take(500).map((e) => e.toJson()).toList(),
         'shiftClosings': _shiftClosings.take(200).map((e) => e.toJson()).toList(),
+        'approvalRequests':
+            _approvalRequests.take(200).map((e) => e.toJson()).toList(),
+        'courierSettlements':
+            _courierSettlements.take(200).map((e) => e.toJson()).toList(),
         'syncQueue': _syncQueue.take(100).map((e) => e.toJson()).toList(),
         'selectedBranchCode': _selectedBranchCode,
         'operatorName': _operatorName,
@@ -776,6 +839,8 @@ class StoreProvider extends ChangeNotifier {
     _orders = List.of(SeedData.initialOrders());
     _auditJournal = [];
     _shiftClosings = [];
+    _approvalRequests = [];
+    _courierSettlements = [];
     _syncQueue = [];
     _syncRevision = 1;
     _loadedOrderId = null;
@@ -2459,7 +2524,7 @@ class StoreProvider extends ChangeNotifier {
       detail: 'Masuk sebagai ${logged.roleDisplay} di cabang $_selectedBranchCode',
     );
 
-    if (logged.isPelanggan) {
+    if (logged.usesCustomerPortal) {
       if (logged.linkedCustomerId != null &&
           _customers.any((c) => c.id == logged.linkedCustomerId)) {
         _selectedCustomerId = logged.linkedCustomerId!;
@@ -2489,7 +2554,7 @@ class StoreProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    if (_currentUser != null && !_currentUser!.isPelanggan) {
+    if (_currentUser != null && !_currentUser!.usesCustomerPortal) {
       _attendance.insert(
         0,
         AttendanceRecord(
@@ -2512,10 +2577,53 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Validasi checkout portal Pembeli / Member / Reseller B2B (termasuk plafon kredit tempo B2B).
+  ({bool ok, String message}) validateSelfOrderCheckout(String paymentMethod) {
+    if (_cart.isEmpty) {
+      return (ok: false, message: 'Keranjang belanja kosong.');
+    }
+    if (paymentMethod == 'TEMPO_B2B') {
+      final user = _currentUser;
+      if (user == null || !user.isActiveReseller) {
+        return (
+          ok: false,
+          message: 'Pembayaran Tempo B2B hanya tersedia untuk akun Reseller B2B aktif.',
+        );
+      }
+      if (cartTotal > user.remainingCredit) {
+        return (
+          ok: false,
+          message:
+              'Melebihi sisa plafon kredit B2B (${AppFormatters.rupiah(user.remainingCredit)}).',
+        );
+      }
+    }
+    return (ok: true, message: 'Siap diproses.');
+  }
+
+  /// Repeat Order 1-klik (sangat berguna untuk Reseller B2B & Member belanja rutin).
+  int repeatOrderToCart(CustomerOrder order) {
+    _cart.clear();
+    int added = 0;
+    for (final item in order.items) {
+      final pIdx = _products.indexWhere((p) => p.id == item.productId);
+      if (pIdx == -1) continue;
+      final prod = _products[pIdx];
+      final unit = prod.units.firstWhere(
+        (u) => u.satuan == item.satuan,
+        orElse: () => prod.defaultUnit,
+      );
+      addToCart(prod, unit: unit, qty: item.qty);
+      added++;
+    }
+    return added;
+  }
+
   Future<CustomerOrder> submitCustomerSelfOrder({
     String courierName = 'Kurir Toko GSI',
     String? deliveryAddress,
     String? note,
+    String paymentMethod = 'TUNAI',
   }) async {
     final now = DateTime.now();
     final customer = activeCustomer;
@@ -2538,6 +2646,7 @@ class StoreProvider extends ChangeNotifier {
             ? 'Estimasi tiba hari ini (Instan)'
             : 'Estimasi tiba 1-2 hari';
     final cleanNote = note?.trim() ?? '';
+    final isCod = paymentMethod == 'COD';
 
     final order = CustomerOrder(
       id: 'ord-${now.millisecondsSinceEpoch}',
@@ -2546,7 +2655,7 @@ class StoreProvider extends ChangeNotifier {
       cabang: _selectedBranchCode,
       customerId: orderCustomerId,
       customerName:
-          '${_currentUser?.fullName ?? customer.nama} ($activePriceLabel)',
+          '${_currentUser?.storeName.isNotEmpty == true ? _currentUser!.storeName : (_currentUser?.fullName ?? customer.nama)} ($activePriceLabel)',
       status: 'PENDING',
       items: orderItems,
       courierName: courierName,
@@ -2554,13 +2663,15 @@ class StoreProvider extends ChangeNotifier {
       deliveryAddress: addr.isEmpty ? '-' : addr,
       recipientPhone: phone.isEmpty ? '-' : phone,
       estimatedDelivery: eta,
+      paymentMethod: paymentMethod,
+      codAmount: isCod ? orderTotal : 0,
       trackingHistory: [
         OrderTrackingEvent(
           status: 'PENDING',
-          title: 'Pesanan dibuat',
+          title: 'Pesanan dibuat ($paymentMethod)',
           description: cleanNote.isNotEmpty
-              ? 'Pesanan terkirim via $courierName. Catatan: $cleanNote'
-              : 'Pesanan berhasil dibuat via $courierName dan menunggu konfirmasi toko GSI.',
+              ? 'Pesanan terkirim via $courierName ($paymentMethod). Catatan: $cleanNote'
+              : 'Pesanan berhasil dibuat via $courierName ($paymentMethod) dan menunggu konfirmasi toko GSI.',
           location: activeBranch.name,
           timestamp: now,
           updatedBy: _currentUser?.fullName ?? customer.nama,
@@ -2568,6 +2679,27 @@ class StoreProvider extends ChangeNotifier {
       ],
     );
     _orders.insert(0, order);
+
+    // Jika Reseller B2B memakai Tempo Kredit, potong plafon kredit terpakai!
+    if (paymentMethod == 'TEMPO_B2B' && _currentUser != null) {
+      final uIdx = _users.indexWhere((u) => u.id == _currentUser!.id);
+      if (uIdx != -1) {
+        final upd = _users[uIdx].copyWith(
+          usedCredit: _users[uIdx].usedCredit + orderTotal,
+        );
+        _users[uIdx] = upd;
+        _currentUser = upd;
+      }
+      _appendJournal(
+        type: 'B2B_TEMPO_ORDER',
+        refNo: order.orderNo,
+        debitAccount: '1-1310 Piutang Reseller B2B',
+        creditAccount: '4-1010 Penjualan Grosir B2B',
+        amount: orderTotal,
+        note: 'Order Tempo B2B oleh ${_currentUser!.storeName.isNotEmpty ? _currentUser!.storeName : _currentUser!.fullName}',
+      );
+    }
+
     _addUserSpending(
       userId: _currentUser?.id,
       customerId: customer.id,
@@ -2577,6 +2709,374 @@ class StoreProvider extends ChangeNotifier {
     await _persist();
     notifyListeners();
     return order;
+  }
+
+  /// Alur Request Approval Berjenjang dari Kasir ke Admin (Void Nota / Diskon di atas batas Kasir).
+  Future<({bool ok, String message, ApprovalRequest? request})> requestApproval({
+    required String type, // VOID_SALE, DISCOUNT_OVERRIDE
+    required String targetId,
+    required String targetRefNo,
+    required double requestedValue,
+    required String reason,
+  }) async {
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return (
+        ok: false,
+        message: 'Alasan pengajuan approval wajib diisi.',
+        request: null,
+      );
+    }
+    final now = DateTime.now();
+    final reqNo = AppFormatters.generateInvoice('APR');
+    final req = ApprovalRequest(
+      id: 'apr-${now.microsecondsSinceEpoch}',
+      requestNo: reqNo,
+      type: type,
+      status: 'PENDING',
+      requestedBy: _currentUser != null
+          ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+          : _operatorName,
+      requestedAt: now,
+      targetId: targetId,
+      targetRefNo: targetRefNo,
+      requestedValue: requestedValue,
+      reason: cleanReason,
+    );
+    _approvalRequests.insert(0, req);
+    _recordSecurityLog(
+      event: 'APPROVAL_REQUEST',
+      detail: 'Pengajuan $type ($targetRefNo) oleh ${req.requestedBy}: ${req.reason}',
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Pengajuan $reqNo berhasil dikirim ke Admin untuk persetujuan.',
+      request: req,
+    );
+  }
+
+  Future<({bool ok, String message})> reviewApprovalRequest({
+    required String requestId,
+    required bool approve,
+    String reviewNote = '',
+  }) async {
+    if (!isAdmin) {
+      return (ok: false, message: 'Akses ditolak: hanya Admin yang berwenang menyetujui request.');
+    }
+    final idx = _approvalRequests.indexWhere((r) => r.id == requestId);
+    if (idx == -1) {
+      return (ok: false, message: 'Request approval tidak ditemukan.');
+    }
+    final target = _approvalRequests[idx];
+    if (target.status != 'PENDING') {
+      return (ok: false, message: 'Request ${target.requestNo} sudah diproses sebelumnya.');
+    }
+
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+
+    if (approve && target.type == 'VOID_SALE') {
+      final voidRes = await voidSaleTransaction(
+        saleId: target.targetId,
+        reason: '${target.reason} [Disetujui Admin via ${target.requestNo}]',
+      );
+      if (!voidRes.ok) {
+        return voidRes;
+      }
+    }
+
+    _approvalRequests[idx] = target.copyWith(
+      status: approve ? 'APPROVED' : 'REJECTED',
+      reviewedBy: actor,
+      reviewedAt: DateTime.now(),
+      reviewNote: reviewNote.trim(),
+    );
+    _recordSecurityLog(
+      event: approve ? 'APPROVAL_APPROVED' : 'APPROVAL_REJECTED',
+      detail: '${target.requestNo} (${target.type} ${target.targetRefNo}) -> ${approve ? "DISETUJUI" : "DITOLAK"} oleh $actor',
+      severity: 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: approve
+          ? 'Request ${target.requestNo} disetujui!'
+          : 'Request ${target.requestNo} ditolak.',
+    );
+  }
+
+  /// Kurir: Konfirmasi Serah Terima Paket (POD: Nama Penerima + Ref Foto + Status Tagih COD).
+  Future<({bool ok, String message})> courierConfirmDelivery({
+    required String orderId,
+    required String recipientName,
+    required String proofPhotoNote,
+    bool codCollected = false,
+    String note = '',
+  }) async {
+    if (!isAdmin && !isKurir && !isKasir) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return (ok: false, message: 'Pesanan tidak ditemukan.');
+    final target = _orders[idx];
+    final cleanRecipient = recipientName.trim();
+    if (cleanRecipient.isEmpty) {
+      return (ok: false, message: 'Nama penerima (POD) wajib diisi.');
+    }
+    if (target.isCod && !codCollected) {
+      return (
+        ok: false,
+        message: 'Pesanan COD wajib centang konfirmasi uang COD diterima (${AppFormatters.rupiah(target.codAmount)}).',
+      );
+    }
+
+    final now = DateTime.now();
+    final photoRef = proofPhotoNote.trim().isEmpty
+        ? 'POD-${now.year % 100}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch % 10000}'
+        : proofPhotoNote.trim();
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+
+    final podEvent = OrderTrackingEvent(
+      status: 'SAMPAI',
+      title: 'Tiba & Diserahkan (POD)',
+      description:
+          'Diterima oleh $cleanRecipient • Bukti: $photoRef'
+          '${target.isCod ? " • COD Terkumpul: ${AppFormatters.rupiah(target.codAmount)}" : ""}'
+          '${note.trim().isNotEmpty ? " • ${note.trim()}" : ""}',
+      location: target.deliveryAddress != '-' ? target.deliveryAddress : 'Alamat Penerima',
+      timestamp: now,
+      updatedBy: actor,
+    );
+
+    _orders[idx] = target.copyWith(
+      status: 'SAMPAI',
+      proofRecipientName: cleanRecipient,
+      proofPhotoNote: photoRef,
+      codCollected: target.isCod ? true : target.codCollected,
+      estimatedDelivery: 'Diterima oleh $cleanRecipient',
+      trackingHistory: [podEvent, ...target.trackingHistory],
+    );
+    _recordSecurityLog(
+      event: 'COURIER_POD',
+      detail: 'POD ${target.orderNo} diterima $cleanRecipient ($photoRef)${target.isCod ? " [COD ${AppFormatters.rupiah(target.codAmount)}]" : ""}',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Bukti serah terima (POD) ${target.orderNo} tercatat!',
+    );
+  }
+
+  /// Kurir: Laporkan Gagal Kirim (penerima tidak di tempat / alamat tidak ketemu).
+  Future<({bool ok, String message})> courierReportFailedDelivery({
+    required String orderId,
+    required String reason,
+    String location = 'Alamat Penerima',
+  }) async {
+    if (!isAdmin && !isKurir && !isKasir) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return (ok: false, message: 'Alasan gagal kirim wajib diisi.');
+    }
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return (ok: false, message: 'Pesanan tidak ditemukan.');
+    final target = _orders[idx];
+    final now = DateTime.now();
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+
+    final failEvent = OrderTrackingEvent(
+      status: 'GAGAL_KIRIM',
+      title: 'Pengiriman gagal (Akan dijadwalkan ulang)',
+      description: 'Alasan: $cleanReason',
+      location: location.trim().isEmpty ? 'Alamat Penerima' : location.trim(),
+      timestamp: now,
+      updatedBy: actor,
+    );
+
+    _orders[idx] = target.copyWith(
+      status: 'GAGAL_KIRIM',
+      deliveryIssueReason: cleanReason,
+      estimatedDelivery: 'Gagal kirim — perlu kirim ulang',
+      trackingHistory: [failEvent, ...target.trackingHistory],
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Status ${target.orderNo} dicatat Gagal Kirim.');
+  }
+
+  /// Kurir: Retur Barang dari Lapangan ke Toko (kembalikan stok bila sudah terpotong & catat jurnal!).
+  Future<({bool ok, String message})> courierReportFieldReturn({
+    required String orderId,
+    required String reason,
+  }) async {
+    if (!isAdmin && !isKurir && !isKasir) {
+      return (ok: false, message: 'Akses ditolak.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return (ok: false, message: 'Alasan retur lapangan wajib diisi.');
+    }
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) return (ok: false, message: 'Pesanan tidak ditemukan.');
+    final target = _orders[idx];
+    final now = DateTime.now();
+    final actor = _currentUser != null
+        ? '${_currentUser!.fullName} (@${_currentUser!.username})'
+        : _operatorName;
+
+    // Jika stok pernah terpotong, kembalikan stok ke gudang
+    if (target.stockDeducted) {
+      for (final item in target.items) {
+        final pIdx = _products.indexWhere((p) => p.id == item.productId);
+        if (pIdx != -1) {
+          final delta = item.qty * item.isiPacking;
+          final newStock = _products[pIdx].stockBase + delta;
+          _products[pIdx] = _products[pIdx].copyWith(stockBase: newStock);
+          _movements.insert(
+            0,
+            StockMovement(
+              id: 'mov-retlap-${DateTime.now().microsecondsSinceEpoch}',
+              date: now,
+              cabang: target.cabang,
+              productName: item.namaProduk,
+              type: 'RETUR LAPANGAN',
+              deltaBase: delta,
+              afterStock: newStock,
+              refNo: target.orderNo,
+            ),
+          );
+        }
+      }
+    }
+
+    // Jika Tempo B2B, kembalikan plafon kredit Reseller
+    if (target.paymentMethod == 'TEMPO_B2B') {
+      final uIdx = _users.indexWhere(
+        (u) => u.id == target.customerId || u.linkedCustomerId == target.customerId,
+      );
+      if (uIdx != -1) {
+        _users[uIdx] = _users[uIdx].copyWith(
+          usedCredit: (_users[uIdx].usedCredit - target.total).clamp(0.0, double.infinity),
+        );
+      }
+    }
+
+    final retEvent = OrderTrackingEvent(
+      status: 'RETUR_LAPANGAN',
+      title: 'Barang diretur ke toko (Retur Lapangan)',
+      description: 'Kurir mengembalikan barang ke toko. Alasan: $cleanReason',
+      location: activeBranch.name,
+      timestamp: now,
+      updatedBy: actor,
+    );
+
+    _orders[idx] = target.copyWith(
+      status: 'RETUR_LAPANGAN',
+      deliveryIssueReason: cleanReason,
+      codCollected: false,
+      stockDeducted: false,
+      estimatedDelivery: 'Diretur ke toko',
+      trackingHistory: [retEvent, ...target.trackingHistory],
+    );
+    _appendJournal(
+      type: 'RETURN',
+      refNo: 'RL-${target.orderNo}',
+      debitAccount: '4-1090 Retur Lapangan / Kirim',
+      creditAccount: '1-1300 Piutang / COD Batal',
+      amount: target.total,
+      note: 'Retur lapangan ${target.orderNo} oleh $actor • $cleanReason',
+      isReversal: true,
+      reversedRefNo: target.orderNo,
+    );
+    await _persist();
+    notifyListeners();
+    return (ok: true, message: 'Retur lapangan ${target.orderNo} tercatat ke toko & jurnal.');
+  }
+
+  /// Rekonsiliasi Setoran COD Kurir (TERPISAH dari Laci Kasir agar selisih tidak saling menutupi!).
+  Future<({bool ok, String message, CourierSettlementRecord? record})>
+      settleCourierCod({
+    required double depositedCod,
+    String? courierName,
+    String note = '',
+  }) async {
+    if (!isAdmin && !isKurir) {
+      return (
+        ok: false,
+        message: 'Akses ditolak: hanya Kurir atau Admin yang dapat menyetor COD.',
+        record: null,
+      );
+    }
+    final pendingCod = unsettledCodOrders;
+    if (pendingCod.isEmpty) {
+      return (
+        ok: false,
+        message: 'Tidak ada uang COD terkumpul yang belum disetor.',
+        record: null,
+      );
+    }
+
+    final now = DateTime.now();
+    final expected = pendingCod.fold<double>(0, (s, o) => s + o.codAmount);
+    final orderNos = pendingCod.map((o) => o.orderNo).toList();
+    final setNo = AppFormatters.generateInvoice('COD');
+    final cName = (courierName != null && courierName.trim().isNotEmpty)
+        ? courierName.trim()
+        : (_currentUser?.fullName ?? 'KURIR GSI');
+
+    final rec = CourierSettlementRecord(
+      id: 'cod-${now.millisecondsSinceEpoch}',
+      settlementNo: setNo,
+      settledAt: now,
+      courierName: cName,
+      orderNos: orderNos,
+      expectedCod: expected,
+      depositedCod: depositedCod,
+      receivedBy: isAdmin ? (_currentUser?.fullName ?? 'ADMIN GSI') : 'ADMIN / KAS PUSAT',
+      note: note.trim(),
+    );
+
+    // Tandai seluruh order COD tersebut sudah disetor (codSettled = true)
+    final settledIds = pendingCod.map((o) => o.id).toSet();
+    _orders = _orders
+        .map((o) => settledIds.contains(o.id) ? o.copyWith(codSettled: true) : o)
+        .toList();
+
+    _courierSettlements.insert(0, rec);
+    _appendJournal(
+      type: 'COD_SETTLEMENT',
+      refNo: setNo,
+      debitAccount: '1-1120 Kas Setoran COD Kurir',
+      creditAccount: '1-1320 Piutang COD Kurir',
+      amount: depositedCod,
+      note:
+          'Setoran COD $cName (${orderNos.length} paket) • Target ${AppFormatters.rupiah(expected)} • Setor ${AppFormatters.rupiah(depositedCod)} • Selisih ${AppFormatters.rupiah(rec.variance)}',
+    );
+    _recordSecurityLog(
+      event: 'COD_SETTLED',
+      detail: 'Setoran COD $setNo oleh $cName (Selisih ${AppFormatters.rupiah(rec.variance)})',
+      severity: rec.variance == 0 ? 'INFO' : 'WARN',
+    );
+    await _persist();
+    notifyListeners();
+    return (
+      ok: true,
+      message:
+          'Setoran COD $setNo berhasil (${orderNos.length} paket, selisih ${AppFormatters.rupiah(rec.variance)}).',
+      record: rec,
+    );
   }
 
   void _addUserSpending({
@@ -2647,7 +3147,7 @@ class StoreProvider extends ChangeNotifier {
   List<AppUser> get allMemberApplications => _users
       .where(
         (u) =>
-            (u.isPelanggan || u.isKasir) &&
+            (u.isPelanggan || u.isResellerRole || u.isKasir) &&
             (u.memberStatus == MemberStatus.pending ||
                 u.memberStatus == MemberStatus.approved ||
                 u.memberStatus == MemberStatus.rejected),
@@ -2661,7 +3161,7 @@ class StoreProvider extends ChangeNotifier {
   List<AppUser> get allResellerApplications => _users
       .where(
         (u) =>
-            (u.isPelanggan || u.isKasir) &&
+            (u.isPelanggan || u.isResellerRole || u.isKasir) &&
             (u.resellerStatus == ResellerStatus.pending ||
                 u.resellerStatus == ResellerStatus.approved ||
                 u.resellerStatus == ResellerStatus.rejected),
@@ -2962,7 +3462,7 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
     return (
       ok: true,
-      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Setelah disetujui Admin, akun Anda otomatis menjadi Akun Kasir Reseller bertuliskan nama toko Anda.',
+      message: 'Pengajuan Reseller untuk "$cleanStore" berhasil dikirim! Setelah disetujui Admin, akun Anda naik ke Portal Reseller B2B (harga kontrak + plafon tempo).',
     );
   }
 
@@ -2980,11 +3480,11 @@ class StoreProvider extends ChangeNotifier {
             : target.fullName)
         .toUpperCase();
 
-    // Member yang disetujui jadi Reseller OTOMATIS berubah menjadi Akun Kasir (Reseller)
-    // dengan nama tokonya sendiri dan harga barang termurah.
+    // Member yang disetujui jadi Reseller OTOMATIS naik ke Portal Reseller B2B terpisah
+    // (dengan plafon kredit tempo & harga kontrak, TIDAK menyentuh operasional Kasir internal toko!).
     final updated = approve
         ? target.copyWith(
-            role: UserRole.kasir,
+            role: UserRole.reseller,
             isMember: true,
             memberStatus: MemberStatus.approved,
             customerLevel: PriceTier.reseler,
@@ -2996,8 +3496,9 @@ class StoreProvider extends ChangeNotifier {
             storePhone: target.storePhone.isNotEmpty
                 ? target.storePhone
                 : target.phone,
-            generatedKasirUsername: target.username,
-            generatedKasirPassword: '',
+            creditLimit: target.creditLimit > 0 ? target.creditLimit : 5000000,
+            contractDiscountPercent:
+                target.contractDiscountPercent > 0 ? target.contractDiscountPercent : 2,
           )
         : target.copyWith(resellerStatus: ResellerStatus.rejected);
 
@@ -3023,7 +3524,7 @@ class StoreProvider extends ChangeNotifier {
     _recordSecurityLog(
       event: approve ? 'RESELLER_APPROVED' : 'RESELLER_REJECTED',
       detail: approve
-          ? 'Menyetujui Reseller $cleanStoreName (@${updated.username}) -> Otomatis menjadi Akun Kasir Reseller'
+          ? 'Menyetujui Reseller B2B $cleanStoreName (@${updated.username}) -> Plafon Kredit ${AppFormatters.rupiah(updated.creditLimit)} & Kontrak -${updated.contractDiscountPercent.toStringAsFixed(0)}%'
           : 'Menolak pengajuan Reseller ${updated.storeName} (@${updated.username})',
     );
     await _persist();
@@ -3085,7 +3586,9 @@ class StoreProvider extends ChangeNotifier {
       case AccountTierPreset.memberPlatinum:
         return MemberTier.platinum;
       case AccountTierPreset.buyer:
-      case AccountTierPreset.kasirReseller:
+      case AccountTierPreset.resellerB2B:
+      case AccountTierPreset.kasir:
+      case AccountTierPreset.kurir:
       case AccountTierPreset.admin:
         return null;
     }
@@ -3105,6 +3608,11 @@ class StoreProvider extends ChangeNotifier {
     String businessType = '',
     String newPassword = '',
     double? totalSpent,
+    bool? canReceivingRestock,
+    bool? canStockOpname,
+    double? maxDiscountPercent,
+    double? creditLimit,
+    double? contractDiscountPercent,
   }) async {
     if (!isAdmin) {
       return (ok: false, message: 'Akses ditolak: hanya Admin yang dapat mengubah data akun.');
@@ -3229,7 +3737,7 @@ class StoreProvider extends ChangeNotifier {
             telepon: cleanPhone.isEmpty ? '-' : cleanPhone,
             priceTier: PriceTier.umum,
           );
-        case AccountTierPreset.kasirReseller:
+        case AccountTierPreset.resellerB2B:
           final finalStoreName = (cleanStore.isNotEmpty
                   ? cleanStore
                   : (target.storeName.isNotEmpty ? target.storeName : cleanName))
@@ -3237,7 +3745,7 @@ class StoreProvider extends ChangeNotifier {
           updated = target.copyWith(
             fullName: cleanName.toUpperCase(),
             password: resolvedPassword,
-            role: UserRole.kasir,
+            role: UserRole.reseller,
             customerLevel: PriceTier.reseler,
             isMember: true,
             memberStatus: MemberStatus.approved,
@@ -3259,8 +3767,9 @@ class StoreProvider extends ChangeNotifier {
             storeGmapsUrl: cleanGmaps,
             storePhone: cleanStorePhone.isNotEmpty ? cleanStorePhone : cleanPhone,
             businessType: cleanBiz,
-            generatedKasirUsername: target.username,
-            generatedKasirPassword: '',
+            creditLimit: creditLimit ?? (target.creditLimit > 0 ? target.creditLimit : 5000000),
+            contractDiscountPercent:
+                contractDiscountPercent ?? (target.contractDiscountPercent > 0 ? target.contractDiscountPercent : 2),
           );
           _syncLinkedCustomer(
             updated,
@@ -3268,6 +3777,30 @@ class StoreProvider extends ChangeNotifier {
             alamat: updated.storeAddress.isEmpty ? '-' : updated.storeAddress,
             telepon: updated.storePhone.isEmpty ? '-' : updated.storePhone,
             priceTier: PriceTier.reseler,
+          );
+        case AccountTierPreset.kasir:
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.kasir,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
+            canReceivingRestock: canReceivingRestock ?? target.canReceivingRestock,
+            canStockOpname: canStockOpname ?? target.canStockOpname,
+            maxDiscountPercent:
+                (maxDiscountPercent ?? target.maxDiscountPercent).clamp(0, 100),
+          );
+        case AccountTierPreset.kurir:
+          updated = target.copyWith(
+            fullName: cleanName.toUpperCase(),
+            password: resolvedPassword,
+            role: UserRole.kurir,
+            email: cleanEmail,
+            phone: cleanPhone,
+            address: cleanAddr,
+            storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'ARMADA GSI',
           );
         case AccountTierPreset.admin:
           updated = target.copyWith(
@@ -3278,6 +3811,9 @@ class StoreProvider extends ChangeNotifier {
             phone: cleanPhone,
             address: cleanAddr,
             storeName: cleanStore.isNotEmpty ? cleanStore.toUpperCase() : 'GSI PUSAT',
+            canReceivingRestock: true,
+            canStockOpname: true,
+            maxDiscountPercent: 100,
           );
         case AccountTierPreset.memberBiasa:
         case AccountTierPreset.memberBronze:
